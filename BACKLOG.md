@@ -2436,6 +2436,26 @@ Component: `cli.py::init` (docstring, shown by `envshield --help` and `init --he
 - **Secret safety:** every output file was compared with kemonchilo's real `.env` values; none appears.
 - No new finding beyond `BL-231` and `BL-232`. Nothing to report to the open-source projects: the trial exercised CI wiring, not their configuration.
 
+**Real-repository evidence run, 2026-12-04 (#150, #152).** For the README and website problem section (#150), EnvShield 5.0.0 (from PyPI) ran on fresh shallow clones of the nine open-source trial targets' current default branches, under `~/envshield-trials/2026-12-04-problem-evidence`, read-only toward every remote. A script called the released discovery engine (`discovery.discover_references` over `source_files.discoverable_files`) and compared every variable the code reads with every place the repository lists configuration. Per the maintainer's decision (2026-12-04), findings are recorded here without mapping them to projects until each project has been contacted (#152); the per-project record is kept privately in `~/envshield-oss-evidence/2026-12-04-v5.0.0/`.
+- **Counted as listed (generous to the projects):** any key in a tracked `.env`-style file (example, sample, template or committed `.env`, commented-out lines included), any key under a tracked Compose file, any pydantic `BaseSettings` field, and any read inside an `env.ts`/`env.mjs`-style schema module. Typed settings alone removed most of one project's raw count.
+- **Excluded:** reads only in tests, e2e, benchmarks, seeds, evaluation harnesses, CI and tooling scripts; platform variables (`NODE_ENV`, `CI`, `VERCEL_*`, OS variables, …); lowercase names.
+- **Result:** all nine read application configuration listed nowhere: 7, 10, 12, 32, 39, 43, 68, 110 and several hundred variables. Eight of nine include credentials: 132 by name pattern, 101 after hand review (feature flags, rate limits, public keys, CI tokens and secret-*name* settings removed).
+- **Docs check:** after excluding build-cache lists (`turbo.json`), CI workflows and changelogs, most of those variables are also absent from each repository's own docs. Several keep docs on a separate site, which was not checked, so outreach claims only "not in the template or this repository's docs".
+- **"No default" was not counted:** JavaScript/TypeScript reads carry no default information in discovery, so a "fails without it" figure would have been Python-only and misleading. This is `BL-234`.
+- **Secret safety:** no value is stored anywhere; every output was compared with the values in each repository's tracked env files, and the only matches were ordinary words that also appear in file paths.
+- **Timing:** the whole-repository discovery pass took 4.6–70 s per project, and 482 s on the largest (about 1,150 variables read).
+- **Earlier lead corrected:** the 2026-10-29 note that one project's `.gitignore` hides its `.env.example` from contributors doesn't hold; its real template is tracked through an allow-list.
+
+### BL-234 — `init` never marks a JavaScript/TypeScript read as required
+
+Type: `PRODUCT` / `LIMITATION` · Evidence: `CONFIRMED` (code, 2026-12-04) · Priority: **P2** (a missing required value passes `check`: a silent false-clean for JS projects that keep `init`'s defaults) · Status: **open; needs a decision, not part of #152**
+Component: `core/init_suggestions.py` (`_REQUIRING_ACCESS`), `core/discovery.py` (`_discover_js`)
+
+- **Current behavior:** `init` writes `required = false` for every variable read only by JavaScript/TypeScript. Only a Python `os.environ[...]` read outside a `try … except KeyError` (`BL-229`) is treated as a requirement. JS discovery records `process.env.X` without noting whether the code supplies a fallback (`?? 'x'`, `|| 'x'`, a destructuring default).
+- **Why it matters:** in a JS project left with `init`'s output, a variable the code cannot work without is optional in the contract, so `check` passes when it is missing, and the gap shows up at runtime instead.
+- **Expected behavior (to decide):** either infer requiredness for JS reads with no fallback in the same expression (as Python's `os.environ[...]` does), or keep `required = false` and say plainly in `init`'s output and the docs that JS requiredness must be set by hand. The trade-off is false "required" verdicts in code that checks for `undefined` later.
+- **Relationships:** `BL-229` (Python guarded reads), V2-3 (#44, `init` seeds from code reads), §3 principle 7 (the inference design is a separate decision).
+
 ---
 
 ## Part 7 — Performance / Scalability (research, not yet benchmarked)
