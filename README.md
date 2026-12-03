@@ -2,11 +2,35 @@
 
 **Every service and every deploy gets the configuration it needs, and you find out before something breaks.**
 
-EnvShield checks your code, your local `.env` files and your Docker Compose and Kubernetes manifests against one committed contract, `env.schema.toml`. When code starts reading a variable nobody declared, when a service or a deployment is missing one, or when the contract itself changes, EnvShield tells you: on your machine, in a Git hook, or in CI.
+[Website](https://www.envshield.dev) · [Documentation](https://docs.envshield.dev) · [GitHub](https://github.com/rabbilyasar/envshield) · [PyPI](https://pypi.org/project/envshield/)
+
+## The problem
+
+An application's configuration is described in many places at once: the code that reads each variable, a `.env.example`, each developer's `.env`, a password manager, a Docker Compose file, a Kubernetes manifest, a hosting platform's settings page, and people's memory. Nothing keeps them in step, so they drift apart, and the drift is found only when something breaks:
+
+- **A developer adds a variable to the code** and forgets to add it anywhere else. Teammates pull the change, and their app fails with an error that doesn't say what's missing.
+- **A deploy goes out without a variable** the new code needs. It fails at startup, or worse, runs with a feature quietly broken until someone notices.
+- **A variable is renamed or removed** in one place and still expected in another.
+- **A new developer spends hours** finding out which variables exist, which ones they need, and where each value comes from.
+- **A coding agent writes code that reads configuration** nobody has declared, and nothing tells it.
+
+The bigger the project (more services, more environments, more people and agents changing code), the more places there are to drift.
+
+## The solution
+
+Write down, in one committed file, what configuration the project needs, and check every other place against it.
+
+That file is `env.schema.toml`, the configuration **contract**: every variable, its type, whether it's a secret, which services need it, and in which environments it's required. It never holds a secret value. EnvShield checks the contract against:
+
+- **the code**: a variable the code reads that the contract doesn't declare;
+- **each developer's `.env`**: a missing, empty or wrong-typed value;
+- **deployment manifests** (Docker Compose, Kubernetes): what a deploy will supply;
+- **the deploy itself**: the environment the application is about to start in;
+- **the contract's own history**: what a pull request changes, and whether that breaks someone.
+
+It tells you on your machine, in a Git hook, in CI and in a coding agent's loop, before the change ships. It doesn't replace your `.env` files or your secret manager, and it never says a value is fine unless it actually read it.
 
 Free, open source (MIT), and fully local. EnvShield never sends your configuration anywhere and never prints a secret value.
-
-[Website](https://www.envshield.dev) · [Documentation](https://docs.envshield.dev) · [GitHub](https://github.com/rabbilyasar/envshield) · [PyPI](https://pypi.org/project/envshield/)
 
 ![A coding agent adds a read of STRIPE_WEBHOOK_SECRET; envshield undeclared names the file and line; after it is declared, envshield check shows the api service's .env and its Compose container both lack it while the worker service is unaffected](https://raw.githubusercontent.com/rabbilyasar/envshield/main/docs/assets/envshield-demo.gif)
 
@@ -62,7 +86,7 @@ Upgrading from v4? Read the [v5 migration notes](docs/migration-v5.md).
 
 ---
 
-## What it catches
+## What it checks, stage by stage
 
 **While you develop**
 
