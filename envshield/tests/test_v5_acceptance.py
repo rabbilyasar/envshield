@@ -776,3 +776,82 @@ def test_scenario_16_the_port_table(repo):
     code, payload = check_json("--process-env", env={"PORT": ""})
     assert one_service(payload)["PORT"] == ("invalid", "blank")
     assert code == 1
+
+
+# -- v5.0.0 Definition of Done (#29): no command prints a value ---------------
+
+COMPOSE_WITH_VALUES = f"""services:
+  app:
+    image: x
+    environment:
+      DATABASE_URL: postgres://app:{CANARY}@db/app
+      API_KEY: key-{CANARY}
+      PORT: "{CANARY}"
+"""
+
+
+def test_no_command_prints_a_value_in_any_output(repo, no_terminal):
+    """
+    A canary in every value EnvShield reads: a secret, a credential inside
+    a URL, a non-secret, and an invalid value (whose error must name the
+    rule, not the value). Every command, human and --json, in a local
+    check, a manifest check, --since, --runtime and setup.
+    """
+    project(
+        '[DATABASE_URL]\ntype = "url"\nsecret = true\nservices = ["app"]\n\n'
+        '[API_KEY]\nsecret = true\nservices = ["app"]\n\n'
+        '[PORT]\ntype = "port"\n\n'
+        '[LOG_LEVEL]\ndescription = "d"\n',
+        extra="manifests:\n  - file: docker-compose.yml\n    containers: {app: app}\n",
+    )
+    write(
+        ".env",
+        f"DATABASE_URL=postgres://app:{CANARY}@db/app\nAPI_KEY=key-{CANARY}\n"
+        f"PORT={CANARY}\nLOG_LEVEL=info-{CANARY}\n",
+    )
+    write(".gitignore", ".env\n")
+    write("docker-compose.yml", COMPOSE_WITH_VALUES)
+    write("app.py", 'import os\nos.environ["DATABASE_URL"]\n')
+    commit("base")
+    write("new.py", 'import os\nos.getenv("NEW_READ")\n')
+
+    runtime_env = {
+        "DATABASE_URL": f"postgres://app:{CANARY}@db/app",
+        "API_KEY": f"key-{CANARY}",
+        "PORT": CANARY,
+        "LOG_LEVEL": f"info-{CANARY}",
+    }
+    for args, env in [
+        (("check",), None),
+        (("check", "--json"), None),
+        (("check", "--process-env"), runtime_env),
+        (("check", "--process-env", "--json"), runtime_env),
+        (("check", "docker-compose.yml"), None),
+        (("check", "docker-compose.yml", "--json"), None),
+        (("check", "--since", "HEAD"), None),
+        (("check", "--since", "HEAD", "--json"), None),
+        (("check", "--since", "HEAD", "--code-only", "--sarif"), None),
+        (("check", "--runtime"), runtime_env),
+        (("check", "--runtime", "--json"), runtime_env),
+        (("doctor",), None),
+        (("doctor", "--json"), None),
+        (("explain", "DATABASE_URL"), None),
+        (("explain", "PORT", "--json"), None),
+        (("scan",), None),
+        (("scan", "--json"), None),
+        (("schema", "diff", "HEAD"), None),
+        (("schema", "diff", "HEAD", "--json"), None),
+        (("setup", "--non-interactive"), None),
+    ]:
+        result = runner.invoke(app, list(args), env={"COLUMNS": "250", **(env or {})})
+        assert result.exception is None or isinstance(result.exception, SystemExit), (
+            args,
+            result.exception,
+        )
+        assert CANARY not in result.output, args  # stdout and stderr
+
+    # The values were read: the invalid PORT and the new read are reported.
+    _, payload = check_json(code=1)
+    assert one_service(payload)["PORT"] == ("invalid", "invalid_value")
+    _, payload = check_json("--runtime", code=1, env=runtime_env)
+    assert one_service(payload)["PORT"] == ("invalid", "invalid_value")

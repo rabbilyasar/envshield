@@ -141,8 +141,9 @@ issue.
    ([#26](https://github.com/rabbilyasar/envshield/issues/26))
 10. **Verify and release** — an end-to-end lifecycle suite, a re-run of the
     real-repository trial, a GitHub Action and pre-commit hooks for one-line
-    CI adoption, v5 documentation with a migration guide, a beta with teams
-    outside the project, then v5.0.0.
+    CI adoption, v5 documentation with a migration guide, then v5.0.0. (A
+    beta with teams outside the project was dropped by the maintainer on
+    2026-12-03.)
     ([#27](https://github.com/rabbilyasar/envshield/issues/27),
     [#46](https://github.com/rabbilyasar/envshield/issues/46),
     [#28](https://github.com/rabbilyasar/envshield/issues/28),
