@@ -1024,13 +1024,14 @@ Component: `check` human output (manifest source)
 
 ### BL-179 — No ready-made CI or pre-commit integration
 
-Type: `PRODUCT` · Evidence: `CONFIRMED` (2026-10-14: no `action.yml` or `.pre-commit-hooks.yaml` in the repository) · Priority: **P2** · Status: **open, proposed for after v5.0.0**
+Type: `PRODUCT` · Evidence: `CONFIRMED` (2026-10-14: no `action.yml` or `.pre-commit-hooks.yaml` in the repository) · Priority: **P2** · Status: **fixed by V7-4 ([#46](https://github.com/rabbilyasar/envshield/issues/46)), 2026-12-03, unreleased**
 Component: distribution
 
 - **Problem:** CI use means hand-writing a workflow (README's "Git / CI workflow"), and there's no entry for the pre-commit framework. Teams, especially larger ones, adopt CI checks through `uses: owner/action@v1` and `.pre-commit-config.yaml`.
 - **Expected behavior:** a thin composite GitHub Action (install, then run `check`/`undeclared --sarif`) and a `.pre-commit-hooks.yaml` that wrap the existing CLI with no new logic.
 - **Relationships:** ROADMAP.md Next item 3 (CI / PR integration), `BL-131`.
 - **Issue:** V7-4 [#46](https://github.com/rabbilyasar/envshield/issues/46).
+- **Fix (#46, 2026-12-03):** `action.yml`, a composite action: it installs EnvShield from its own ref (or `version` from PyPI) and runs `envshield check --code-only` (input `args`); `sarif-since: REV` also runs `check --code-only --since REV --sarif`, uploads the log to Code Scanning and fails on a new read. `.pre-commit-hooks.yaml`: `envshield-check` (`envshield check`) and `envshield-undeclared` (`envshield check --code-only --since HEAD`), both `pass_filenames: false`. Neither has logic of its own. `.github/workflows/action.yml` runs the action against `.github/action-fixture`: clean passes, a seeded undeclared read fails both forms. `pre-commit try-repo` ran both hooks (clean: pass; seeded: both fail and name the read). Tests: `envshield/tests/test_ci_integration.py` runs every hook entry and the action's commands through the CLI. Found `BL-231` (#143) and `BL-232` (#144).
 
 The entries below come from a real-repository trial on 2026-10-14. v4.8.0 (`main`, `15c885a`) ran against throwaway clones of nine repositories under `~/dev`: jossjobs, kemonchilo, rabbil-portfolio and agent-project-template were already configured; zeus, issuebear, issuebear-management, phineas and bazaardor were fresh `init`s. Each ran `init` (fresh only), `check`, `check --json`, `doctor`, `doctor --json`, `service list`, `hook status`, `undeclared` and `schema diff` over the last 20 commits, `scan`, `check <compose file>` and `explain`. **Secret safety:** a scripted comparison of every log against each repository's real `.env` values found no value in any output (one 8-character match was a placeholder that also appears in a description). **Performance:** the slowest command was `scan` on zeus (4,767 files) at 15.2 s; `check` there took 4.0 s, and everything else ran in under 2 s.
 - **Real-repo evidence for `BL-175`:** zeus `init` built a 1-variable schema (`GEMFURY_TOKEN`, from `.env`) and the next `check` reported 44 undeclared reads. issuebear: 3 variables, 12 undeclared. phineas: 3, 20. bazaardor: 2, 6.
@@ -2394,6 +2395,34 @@ Component: `cli.py::service_add` (`--schema` help)
 - **Expected:** "Defaults to the project contract (the top-level 'schema:'), or DIRECTORY/env.schema.toml when there is none." with no markup-like text.
 - **Fix (2026-11-25):** the help now reads "Path to the schema file. Defaults to the project contract (the top-level 'schema:'), or DIRECTORY/env.schema.toml when there is none." No other `help=` text in `cli.py` has an angle-bracket placeholder. Test: `envshield/tests/test_service_cli.py::test_service_add_help_names_the_schema_default` (fails on `main`).
 - **Relationships:** `BL-220`/#120 (Rich markup in text), #19.
+
+### BL-231 — SARIF locations are relative to the project, not the repository root
+
+Type: `BUG` · Evidence: `CONFIRMED` (live, 2026-12-03, while implementing #46) · Priority: **P2** · Status: **open, proposed ([#143](https://github.com/rabbilyasar/envshield/issues/143))**
+Component: `core/dependency_diff.py::to_sarif` / `_sarif_uri`
+
+- **Current behavior:** with the EnvShield project in `sub/` of a Git repository and a new undeclared read in `sub/new.py`, `envshield check --code-only --since HEAD --sarif` (run from `sub/`) writes `"artifactLocation": {"uri": "new.py"}`.
+- **Expected:** a URI relative to the repository root (`sub/new.py`), or `originalUriBaseIds` that resolve to it. GitHub Code Scanning resolves relative URIs against the repository root.
+- **Impact:** in a monorepo whose project isn't at the root, Code Scanning alerts point at a missing or wrong file. The exit code and JSON are unaffected, so the gate still fails correctly; only the annotation is misplaced.
+- **Workaround:** the action (#46) documents `sarif-since` as root-project only.
+- **Relationships:** `BL-179`/#46.
+
+### BL-232 — No pre-commit framework hook for the secret scan
+
+Type: `PRODUCT` · Evidence: `CONFIRMED` (2026-12-03, while implementing #46) · Priority: **P3** · Status: **open, proposed ([#144](https://github.com/rabbilyasar/envshield/issues/144))**
+Component: `.pre-commit-hooks.yaml`
+
+- **Problem:** a repository on the pre-commit framework can't also run `envshield hook install` (both own `.git/hooks/pre-commit`). #46's hooks cover `check` and new undeclared reads, not what EnvShield's own pre-commit hook runs (`envshield hook run pre-commit`: `scan --staged --enforce` and the template-sync check).
+- **Proposal:** a third hook, `envshield-scan`, with `entry: envshield hook run pre-commit`. No new logic.
+- **Why not in #46:** the issue approved two hooks.
+- **Relationships:** `BL-179`/#46.
+
+**Real-repository trial, 2026-12-03 (#46).** The action's commands and both pre-commit hooks ran on fresh throwaway clones in `~/envshield-trials/2026-12-03-ci-action`: kemonchilo (configured, with its real `.env`) and formbricks, documenso, langfuse and cal.com (shallow clones, `init --yes`, committed locally). EnvShield was installed the way the action installs it (`pip install` of the branch into a new venv). Results:
+- `check --code-only` (the action's default) exited 0 on all five: kemonchilo 1.0 s, documenso 4.3 s, cal.com 6.1 s, formbricks 15.7 s, langfuse 16.7 s.
+- `check --code-only --since HEAD --sarif`: exit 0 and no results on the clean tree; with an untracked `envshield_trial/seeded.ts` reading `process.env.ENVSHIELD_TRIAL_SEEDED`, exit 1 and exactly one result at `envshield_trial/seeded.ts`, on all five.
+- `pre-commit try-repo` with the seeded file staged: both hooks failed on all five. Clean: `envshield-undeclared` passed on all five; `envshield-check` failed on all five, correctly. The OSS clones have no `.env`, and kemonchilo's real `.env` is missing 8 required values (blank or absent), so the hook reported real problems.
+- **Secret safety:** every output file was compared with kemonchilo's real `.env` values; none appears.
+- No new finding beyond `BL-231` and `BL-232`. Nothing to report to the open-source projects: the trial exercised CI wiring, not their configuration.
 
 ---
 

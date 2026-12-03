@@ -1077,7 +1077,10 @@ notices (merged `09af34a`, PR #135). Phase 7 has started: V7-1
 16-scenario v5 acceptance suite and records the real-project runs
 (`BL-227`); it found `BL-228`–`BL-230` (#136–#138). #137 (`BL-229`):
 `init` no longer marks a read inside `try: … except KeyError` required.
-Next: #46, #28, #29.
+V7-4 ([#46](https://github.com/rabbilyasar/envshield/issues/46),
+`BL-179`) adds a GitHub Action (`action.yml`) and pre-commit hooks
+(`.pre-commit-hooks.yaml`) that wrap `check`; it found `BL-231` (#143)
+and `BL-232` (#144). Next: #28, #29.
 The full order is
 ROADMAP.md's "v5 — in progress". Nothing since `v4.9.1` is released.
 

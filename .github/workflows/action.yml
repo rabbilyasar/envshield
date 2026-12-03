@@ -1,0 +1,57 @@
+name: GitHub Action
+
+# Tests action.yml against .github/action-fixture: the clean fixture
+# passes, and a seeded undeclared read fails both the plain check and
+# the SARIF form.
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Clean fixture passes
+        uses: ./
+        with:
+          working-directory: .github/action-fixture
+
+      - name: Seed an undeclared read
+        run: printf 'import os\n\nSEEDED = os.environ["SEEDED_UNDECLARED"]\n' > .github/action-fixture/seeded.py
+
+      - name: Plain check fails on it
+        id: plain
+        continue-on-error: true
+        uses: ./
+        with:
+          working-directory: .github/action-fixture
+
+      - name: SARIF form fails on it
+        id: sarif
+        continue-on-error: true
+        uses: ./
+        with:
+          working-directory: .github/action-fixture
+          args: --version
+          sarif-since: HEAD
+          upload-sarif: "false"
+
+      - name: Both failed, and the SARIF log names the read
+        env:
+          PLAIN: ${{ steps.plain.outcome }}
+          SARIF: ${{ steps.sarif.outcome }}
+          SARIF_FILE: ${{ steps.sarif.outputs.sarif-file }}
+        run: |
+          test "$PLAIN" = failure
+          test "$SARIF" = failure
+          python - "$SARIF_FILE" <<'EOF'
+          import json, sys
+          results = json.load(open(sys.argv[1]))["runs"][0]["results"]
+          assert len(results) == 1, results
+          assert "SEEDED_UNDECLARED" in results[0]["message"]["text"], results
+          EOF

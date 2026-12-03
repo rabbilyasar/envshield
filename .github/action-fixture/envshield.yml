@@ -1,0 +1,7 @@
+# The fixture project for .github/workflows/action.yml, which tests
+# the EnvShield GitHub Action (action.yml) against it.
+project_name: action-fixture
+schema: env.schema.toml
+services:
+  app:
+    dir: .
