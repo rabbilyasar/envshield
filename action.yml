@@ -1,0 +1,104 @@
+name: EnvShield
+description: Check that the code's environment variable reads match the configuration contract (env.schema.toml).
+author: rabbilyasar
+branding:
+  icon: shield
+  color: green
+
+inputs:
+  args:
+    description: >-
+      Arguments for 'envshield'. Split on whitespace, so a single argument
+      can't contain a space. The default needs no .env file.
+    required: false
+    default: check --code-only
+  sarif-since:
+    description: >-
+      A Git revision. When set, also run
+      'envshield check --code-only --since REV --sarif' and upload the new
+      undeclared reads to GitHub Code Scanning (needs
+      'permissions: security-events: write' and the revision fetched).
+      The SARIF paths are relative to the EnvShield project, so use it
+      only when envshield.yml is at the repository root.
+    required: false
+    default: ""
+  upload-sarif:
+    description: Upload the SARIF log to Code Scanning. 'false' only writes the file.
+    required: false
+    default: "true"
+  version:
+    description: >-
+      An EnvShield version to install from PyPI (e.g. 5.0.0). Empty
+      installs the version at this action's ref, so '@v5.0.0' runs 5.0.0.
+    required: false
+    default: ""
+  working-directory:
+    description: The directory holding envshield.yml.
+    required: false
+    default: "."
+  python-version:
+    description: The Python version to install EnvShield with.
+    required: false
+    default: "3.12"
+
+outputs:
+  sarif-file:
+    description: The SARIF log's path, when 'sarif-since' is set.
+    value: ${{ steps.sarif.outputs.file }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install EnvShield
+      shell: bash
+      env:
+        ENVSHIELD_VERSION: ${{ inputs.version }}
+      run: |
+        python -m venv "$RUNNER_TEMP/envshield-venv"
+        if [ -n "$ENVSHIELD_VERSION" ]; then
+          "$RUNNER_TEMP/envshield-venv/bin/pip" install --quiet "envshield==$ENVSHIELD_VERSION"
+        else
+          "$RUNNER_TEMP/envshield-venv/bin/pip" install --quiet "$GITHUB_ACTION_PATH"
+        fi
+        echo "$RUNNER_TEMP/envshield-venv/bin" >> "$GITHUB_PATH"
+
+    - name: envshield ${{ inputs.args }}
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        ENVSHIELD_ARGS: ${{ inputs.args }}
+      run: |
+        set -f
+        envshield $ENVSHIELD_ARGS
+
+    - name: Write the SARIF log
+      id: sarif
+      if: always() && inputs.sarif-since != ''
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        SINCE: ${{ inputs.sarif-since }}
+      run: |
+        file="$RUNNER_TEMP/envshield.sarif"
+        status=0
+        envshield check --code-only --since "$SINCE" --sarif > "$file" || status=$?
+        echo "file=$file" >> "$GITHUB_OUTPUT"
+        echo "status=$status" >> "$GITHUB_OUTPUT"
+
+    - name: Upload the SARIF log
+      if: always() && steps.sarif.outputs.file != '' && inputs.upload-sarif == 'true'
+      uses: github/codeql-action/upload-sarif@v4
+      with:
+        sarif_file: ${{ steps.sarif.outputs.file }}
+        category: envshield
+
+    - name: Fail on new undeclared reads
+      if: always() && steps.sarif.outputs.status != '' && steps.sarif.outputs.status != '0'
+      shell: bash
+      env:
+        STATUS: ${{ steps.sarif.outputs.status }}
+      run: exit "$STATUS"

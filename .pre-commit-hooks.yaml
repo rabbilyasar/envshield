@@ -1,0 +1,18 @@
+# Hooks for the pre-commit framework (https://pre-commit.com).
+# Each runs once per commit on the whole project, not per staged file.
+
+- id: envshield-check
+  name: envshield check
+  description: Your local configuration (.env, config module) against the contract.
+  entry: envshield check
+  language: python
+  pass_filenames: false
+  always_run: true
+
+- id: envshield-undeclared
+  name: envshield check --code-only --since HEAD
+  description: Fails on an environment variable read added since HEAD that the contract doesn't declare.
+  entry: envshield check --code-only --since HEAD
+  language: python
+  pass_filenames: false
+  always_run: true

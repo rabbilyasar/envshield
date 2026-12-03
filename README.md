@@ -332,6 +332,61 @@ jobs:
 
 Both commands exit non-zero on a real finding (for `check --since`, a new undeclared read), and also on an error that prevented evaluation (a bad revision, a schema that failed to parse) — never a silent "clean" for something it couldn't actually check. Add `--json` if you want to post a custom summary instead.
 
+### GitHub Action
+
+The same check in one step. The action installs the EnvShield version of the ref you pin (`@v5.0.0` runs 5.0.0) and runs `envshield check --code-only`, which needs no `.env`:
+
+```yaml
+      - uses: actions/checkout@v4
+      - uses: rabbilyasar/envshield@v5.0.0
+```
+
+| Input | Default | What it does |
+|---|---|---|
+| `args` | `check --code-only` | The `envshield` arguments, split on whitespace. |
+| `sarif-since` | empty | A revision. Also runs `check --code-only --since REV --sarif` and uploads the new undeclared reads to Code Scanning; the step fails on any. Needs `permissions: security-events: write`, the revision fetched, and `envshield.yml` at the repository root (SARIF paths are relative to the project). |
+| `upload-sarif` | `true` | `false` writes the SARIF file (output `sarif-file`) without uploading it. |
+| `version` | empty | Install this PyPI version instead of the action's own. |
+| `working-directory` | `.` | The directory holding `envshield.yml`. |
+| `python-version` | `3.12` | The Python EnvShield runs on. |
+
+On a pull request, gate only the reads the PR adds:
+
+```yaml
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: echo "BASE=$(git merge-base origin/${{ github.base_ref }} HEAD)" >> "$GITHUB_ENV"
+      - uses: rabbilyasar/envshield@v5.0.0
+        with:
+          args: schema diff ${{ env.BASE }} HEAD
+          sarif-since: ${{ env.BASE }}
+```
+
+### pre-commit framework
+
+If your repository uses [pre-commit](https://pre-commit.com), add EnvShield to `.pre-commit-config.yaml` instead of running `envshield hook install` (both want the same Git hook):
+
+```yaml
+repos:
+  - repo: https://github.com/rabbilyasar/envshield
+    rev: v5.0.0
+    hooks:
+      - id: envshield-check        # your .env against the contract (also flags undeclared reads)
+      # or, without a .env:
+      # - id: envshield-undeclared # fails only on reads added since HEAD
+```
+
+| Hook | Runs | Needs a `.env` |
+|---|---|---|
+| `envshield-check` | `envshield check` | yes |
+| `envshield-undeclared` | `envshield check --code-only --since HEAD` | no |
+
+Both run once per commit over the whole project. `envshield-undeclared` also reads untracked files, so a scratch file with a new read blocks the commit. The secret scan (`scan --staged`) isn't one of these hooks.
+
 ### SARIF output (`check --since --sarif`)
 
 `envshield check --since` also supports `--sarif` — a standard [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/) log, for GitHub Code Scanning or any other SARIF-consuming CI tool, so a missing declaration is annotated on its exact file and line rather than only appearing in a CI log:
@@ -341,7 +396,7 @@ Both commands exit non-zero on a real finding (for `check --since`, a new undecl
           BASE=$(git merge-base "origin/${{ github.base_ref }}" HEAD)
           envshield check --since "$BASE" --code-only --sarif > envshield.sarif
         continue-on-error: true   # upload the report even when it found something
-      - uses: github/codeql-action/upload-sarif@v3
+      - uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: envshield.sarif
 ```
