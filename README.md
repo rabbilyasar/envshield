@@ -8,7 +8,15 @@
 
 An application's configuration is described in many places at once: the code that reads each variable, a `.env.example`, each developer's `.env`, a secret manager, a Docker Compose file, a Kubernetes manifest, a hosting platform's settings page, and people's memory. Nothing keeps them in step, so they drift apart, and the drift is found only when something breaks.
 
-Coding agents have made this worse. Code is now written faster than anyone reads it, and a new `os.environ["X"]` or `process.env.X` is one line in a large diff. What goes wrong today:
+Coding agents have made this worse. Code is now written faster than anyone reads it, and a new `os.environ["X"]` or `process.env.X` is one line in a large diff. This is how it goes wrong today, with no EnvShield anywhere:
+
+![A coding agent is asked to add Stripe webhook support. Its diff adds one line to api/app.py, STRIPE_WEBHOOK_SECRET = os.environ["STRIPE_WEBHOOK_SECRET"], and sets the same variable in the test fixture. pytest passes. The change is merged. A teammate pulls and runs python api/app.py: KeyError: 'STRIPE_WEBHOOK_SECRET'. Production deploys the same commit with docker compose up api: the same KeyError, and the api container exits with code 1.](https://raw.githubusercontent.com/rabbilyasar/envshield/main/docs/assets/envshield-problem.gif)
+
+*Every step looked fine: the diff was one line, the tests passed, the review approved it. The variable existed only in the code and in the test fixture, so the first places to find out were a teammate's laptop and production. Real output, recorded from [a script in this repository](https://github.com/rabbilyasar/envshield/blob/main/scripts/demo/problem.sh).*
+
+**It isn't rare.** We ran EnvShield 5.0.0 on nine popular open-source projects (scheduling, analytics, CRM, workflow automation, LLM tooling and more). In every one, the application code reads configuration that no committed `.env` template, Compose file or typed settings class lists: 7 variables in the best-documented project, 39 in the median one, hundreds in the largest. In 8 of the 9, that includes credentials: 101 API keys, passwords, OAuth secrets and signing secrets in total, none of them in any template a new developer or a new deployment would start from. [How we counted](https://www.envshield.dev/blog/the-variable-your-agent-added).
+
+What goes wrong, in general:
 
 - **An agent (or a person) adds a variable to the code** and nothing else. The pull request looks fine. Teammates pull it, and their app fails with an error that doesn't say what's missing.
 - **A deploy goes out without a variable** the new code needs. It fails at startup, or worse, runs with a feature quietly broken until someone notices.
