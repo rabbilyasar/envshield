@@ -605,15 +605,14 @@ def init(
         ),
     ),
 ):
-    """Initializes EnvShield -- builds env.schema.toml from your real config if one is found, otherwise a framework-aware template.
+    """Initializes EnvShield -- builds env.schema.toml from your real config and the variables your code reads.
 
-    Whole-project setup: also writes envshield.yml, registers a deployment
-    manifest if one is found, updates .gitignore, and offers to install Git
-    hooks. Use this whenever 'envshield.yml' doesn't exist yet -- including
-    on an already-existing project, since it detects and imports real
-    config the same way 'import' does. For re-deriving a single already-
-    registered service's schema only (no project-wide setup), use
-    'envshield init --from FILE' instead.
+    Whole-project setup: also writes envshield.yml, proposes registering
+    the deployment manifests it finds, updates .gitignore, and offers Git
+    hooks and coding-agent setup. With nothing to read, the contract starts
+    empty: EnvShield never writes a template of variables your code doesn't
+    use. 'envshield init --from FILE' builds it from one named file instead
+    (or adds a file's variables to an existing contract).
     """
     if from_file is None:
         for flag, given in (

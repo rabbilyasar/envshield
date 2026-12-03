@@ -100,6 +100,15 @@ def test_help_hides_the_folded_commands():
     assert not listed & {"undeclared", "import", "install-hook", "uninstall"}
 
 
+def test_init_help_promises_no_template():
+    """#44 removed the framework template; the help said otherwise (BL-233)."""
+    out = _plain(runner.invoke(app, ["--help"]).stdout) + _plain(
+        runner.invoke(app, ["init", "--help"]).stdout
+    )
+    assert "framework-aware" not in out
+    assert "the variables your code reads" in out
+
+
 def test_folded_commands_still_show_their_own_help():
     for command in ("undeclared", "import"):
         assert runner.invoke(app, [command, "--help"]).exit_code == 0, command

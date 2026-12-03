@@ -14,6 +14,54 @@ Free, open source (MIT), and fully local. EnvShield never sends your configurati
 
 ---
 
+## Quick Start
+
+```bash
+pipx install envshield        # or: pip install envshield
+```
+
+In an existing project, three commands take you from nothing to a checked local setup:
+
+```bash
+envshield init     # build the contract (env.schema.toml) from what the project already has
+envshield setup    # fill in your local .env from it, and report what you still need to set
+envshield check    # validate the .env, and the code's reads, against the contract
+```
+
+**`init`** reads your real configuration (a `.env`, `.env.example`, a Python config module) and the variables your code reads, and writes them into `env.schema.toml`, the one file that says what configuration the project needs. It never invents a variable: with nothing to read, the contract starts empty. Review it before committing: descriptions start as `TODO` and the `secret`/`type` guesses are yours to confirm.
+
+**`setup`** builds or completes your local `.env`, then reports every variable:
+
+```console
+$ envshield setup
+  READY         PORT               default
+  SET YOURSELF  DATABASE_URL       no shared source
+  SET YOURSELF  STRIPE_SECRET_KEY  no shared source
+
+1 of 3 required variables ready. .env created (1 added).
+```
+
+It keeps whatever is already in the file (including an explicit empty value), never copies a secret out of `.env.example`, and exits 1 while a required variable isn't ready. In a terminal it asks for the missing values (masked for secrets); without one, or with `--non-interactive`, it never asks. If your team keeps secrets in a secret manager, see [Secret managers](#secret-managers).
+
+**`check`** says whether the local configuration satisfies the contract:
+
+```console
+$ envshield check
+Validating .env against schema...
+Invalid
+  ✗ DATABASE_URL        missing (required)
+  ✗ STRIPE_SECRET_KEY   missing (required)
+  ✓ PORT                valid
+
+INVALID: 2 invalid, 1 valid.
+```
+
+That's the loop for one service. Everything after this is opt-in: Git hooks (`envshield hook install`), CI (`check --since`, the [GitHub Action](#github-action)), deployment manifests, per-environment requirements, and several services sharing one contract.
+
+Upgrading from v4? Read the [v5 migration notes](docs/migration-v5.md).
+
+---
+
 ## What it catches
 
 **While you develop**
@@ -25,12 +73,13 @@ Free, open source (MIT), and fully local. EnvShield never sends your configurati
 
 **Before you deploy**
 
-- **A deployment that doesn't provide what its service needs.** `envshield check` validates a Docker Compose file or Kubernetes manifest against the same contract. Register the manifest with a `containers:` map and every container is checked against its own service.
-- **Values EnvShield can't see** (a Kubernetes Secret reference, a Compose `${VAR}`) are reported as unverified, never as valid. In v4 they don't fail the check yet; see [Known limitations](#known-limitations).
+- **A deployment that doesn't provide what its service needs.** `envshield check` validates a Docker Compose file or Kubernetes manifest against the same contract, and `check --env production` judges it by production's requirements. Register the manifest with a `containers:` map and every container is checked against its own service.
+- **Values EnvShield can't see** (a Kubernetes Secret reference, a Compose `${VAR}`) are reported as "could not verify", never as valid, and they fail the check until you accept that specific reason (see [Values EnvShield can't see](#values-envshield-cant-see)).
+- **A deploy that starts without its configuration.** `envshield check --runtime --env production`, run as the last step before the application starts, checks the environment the application will inherit (see [Deploy-time check](#deploy-time-check)).
 
 **When someone joins**
 
-- `envshield init` builds the contract from the configuration you already have, and `envshield setup` walks a new developer through their local `.env`, with each variable's description and masked input for secrets. Filling values from your team's secret manager is planned for v5.
+- `envshield init` builds the contract from the configuration you already have, and `envshield setup` builds a new developer's local `.env` from it and says what they still need to set. It works with the team's secret manager instead of copying secrets out of it.
 
 **Supporting tools:** `explain` (everything EnvShield knows about one variable), `generate` (typed `pydantic-settings` or `zod` config from the contract), `scan` (hardcoded secrets before they're committed) and `doctor` (a health check of the whole setup).
 
@@ -38,32 +87,7 @@ Free, open source (MIT), and fully local. EnvShield never sends your configurati
 
 Coding agents write code that reads configuration they don't know exists. EnvShield gives them a deterministic check to run in their loop: `envshield check --since HEAD --json` returns one machine-readable, value-free list of findings for a change (invalid or missing values, new undeclared reads, contract changes), each naming the variable, file and line and saying whether an agent or a person must act, and the Git hooks catch what an agent commits. No secret value appears in EnvShield's output, so it's safe to put in front of an agent.
 
-`envshield agent install` (which `init` offers) sets this up: a short EnvShield section in `AGENTS.md` (and `CLAUDE.md`), and a Claude Code and Codex hook that runs `envshield check --since HEAD --code-only` after each file edit and shows the agent what fails. `envshield agent guide` prints the instructions the agent follows at each stage: how to declare a new variable in `env.schema.toml` without ever writing a secret value, what to tell you when a deployment needs it, and how to help a new developer set up without touching their secrets. Claude Code also gets permission to run the guide, the check and `schema sync` without asking, once you trust the project folder; for an unattended run (`claude -p`, CI), `agent install` prints the `--allowedTools` flag that does the same.
-
----
-
-## Quick Start
-
-```bash
-pipx install envshield
-```
-
-Prefer an existing Python/pip workflow instead? `pip install envshield` works the same way, as an alternative.
-
-In an existing project:
-
-```bash
-envshield init
-```
-
-`init` looks for a real config source — a `.env`, `.env.example`, or a recognizable Python config module — and builds `env.schema.toml` from your actual variables (classifying secrets, suggesting defaults, inferring types where the shape is unambiguous). A brand-new project with nothing to read yet gets a framework-aware starting template instead.
-
-```bash
-envshield setup      # interactive wizard: fills in your local .env from the schema
-envshield check      # validate your local file against the schema
-```
-
-That's the whole loop for a single-service project. Everything past this point — multiple services, schema composition, CI, deployment manifests — is opt-in.
+`envshield agent install` (which `init` offers) sets this up: a short EnvShield section in `AGENTS.md` (and `CLAUDE.md`), and a Claude Code and Codex hook that runs `envshield check --since HEAD --code-only` after each file edit and shows the agent what fails. `envshield agent guide` prints the instructions the agent follows at each stage: how to declare a new variable in `env.schema.toml` without ever writing a secret value, what to tell you when a deployment needs it, and how to help a new developer set up without touching their secrets. Claude Code also gets permission to run the guide, the checks, `setup --non-interactive` and `schema sync` without asking, once you trust the project folder; for an unattended run (`claude -p`, CI), `agent install` prints the `--allowedTools` flag that does the same. Codex asks each user to trust the hook once (`/hooks`).
 
 ---
 
@@ -109,17 +133,37 @@ What each field actually means:
 | `type` | `string` (default), `int`, `float`, `bool`, `port` (1–65535), `url`, `email`. Enforced by `check`/`doctor`/`setup`. |
 | `enum` | Value must be one of this list. Implies an enum type regardless of `type`. |
 | `pattern` | A regex the value must also match, e.g. `pattern = "^v\\d+\\.\\d+\\.\\d+$"`. |
-| `secret` | Marks the variable sensitive — masked input in `setup`, masked in generated code. `import` auto-suggests it from the variable's name/value; it never overwrites a `secret` value you've already committed. |
-| `defaultValue` | What `setup` writes automatically (and `.env.example` and generated code show). A default never makes a variable optional: it still has to be explicitly present in your local file — `check`/`doctor` name the default inline so a missing one is obvious. |
+| `secret` | Marks the variable sensitive: masked input in `setup`, never printed, never given a `defaultValue`, and in a shared contract always granted to named services. `init` suggests it from the variable's name and value; it never overwrites a `secret` value you've already committed. |
+| `defaultValue` | A fallback for local configuration: `setup` writes it when the variable is absent from your `.env`, and `.env.example` and generated code show it. It never makes a variable optional and is never evidence that a value exists (see below). Secrets can't have one. |
 | `required` | Optional. `required = false` makes a variable optional: it may be absent or blank, but a value that is set must still be valid. `required = true` is the default. |
 | `requiredIn` | Optional. A list of environments where the variable is required, e.g. `["staging", "production"]`; it's optional everywhere else (see Environments, below). |
 | `description` | Shown in `setup`, copied into generated code. |
 
 Requiredness: every variable is required unless `required = false`, `requiredIn` limits it to some environments, or `requiredIf` makes it conditional (see below). A variable sets at most one of the three. A `defaultValue` never changes whether a variable is required. Any other key, or an unknown `type`, is an error — a typo like `default = "8000"` is reported (`did you mean 'defaultValue'?`) instead of silently ignored.
 
+### Absent, empty and default values
+
+EnvShield tells three states apart, the way dotenv loaders do:
+
+| State | In `.env` | In the process environment | In a Python config module |
+|---|---|---|---|
+| Absent | no line (or a bare `PORT` line, which is ignored) | not set | no assignment |
+| Empty | `PORT=` or `PORT=""` | `PORT=""` | `PORT = ""` |
+| Value | `PORT=8000` | `PORT=8000` | `PORT = "8000"` |
+
+How `check` judges each one, in every environment:
+
+| State | Required here | Optional here |
+|---|---|---|
+| Absent | invalid (`missing`) | not required |
+| Empty | invalid (`blank`), whatever its `defaultValue` | a typed field (`port`, `int`, `float`, `bool`, `url`, `email`, `enum`) is invalid; with a `pattern`, invalid unless the pattern matches `""`; a plain `string` is valid |
+| Value | validated against `type`, `enum` and `pattern` | the same |
+
+`defaultValue` is never applied by `check`: a required variable that's absent from your `.env` is `missing` even if it has a default (the line says "has a default; run `envshield setup`"). `setup` writes the default only when the variable is absent, and never replaces a value that's there, empty or not. In `.env.example`, `KEY=` means "no example value", so `setup` treats it as absent, not as an explicit empty. A loader made by `generate` applies the default at application startup; that's your application's behavior, which `check` doesn't count as evidence. If your application supplies its own default somewhere, say so in the contract by not requiring the variable there (`required = false`, or a `requiredIn` that leaves that environment out).
+
 ### Conditional requirements (`requiredIf`)
 
-A variable that's only relevant behind a feature flag doesn't need to be required unconditionally. `requiredIf = { var = "OTHER_VAR", equals = "some value" }` makes a field required only when that condition holds, with or without a `defaultValue`. Without `requiredIf`, a variable stays required unconditionally:
+A variable that's only relevant behind a feature flag doesn't need to be required unconditionally. `requiredIf = { var = "OTHER_VAR", equals = "some value" }` makes a field required only when that condition holds, with or without a `defaultValue` (in v4 a default made it always required). Without `requiredIf`, a variable stays required unconditionally:
 
 ```toml
 [PAYMENTS_ENABLED]
@@ -131,11 +175,11 @@ secret = true
 requiredIf = { var = "PAYMENTS_ENABLED", equals = "true" }
 ```
 
-With `PAYMENTS_ENABLED=false`, `STRIPE_SECRET_KEY` is optional. Flip the flag in any environment, and `check`/`doctor`/`setup` immediately start requiring it there.
+With `PAYMENTS_ENABLED=false`, `STRIPE_SECRET_KEY` is optional. Flip the flag in any environment, and `check`/`doctor`/`setup` immediately start requiring it there. If EnvShield can't read the trigger's value (a Compose `${PAYMENTS_ENABLED}` or a Kubernetes Secret), it can't tell whether the variable is required, so the variable is "could not verify" (`ambiguous_requirement`), which no flag can accept.
 
 ### Composing schemas (`extends`)
 
-A monorepo with several services usually shares a handful of variables. Factor them into a base schema and extend it — the child's own definition always wins on a conflict, no per-field merging:
+`extends` is the older way to share variables between per-service schemas; it still loads, unchanged, but a new project uses one contract (see [Monorepos](#monorepos--services)), and `envshield schema merge` flattens an `extends` chain into it. The child's own definition always wins on a conflict, no per-field merging:
 
 ```toml
 # services/api/env.schema.toml
@@ -157,7 +201,7 @@ secret = true
 
 ### Validate
 
-**`envshield check`** — validate local configuration, and commonly-used Docker Compose and Kubernetes deployment-manifest patterns, against the same schema (see [Known limitations](#known-limitations)). It also scans the service's own source code and fails on a variable the code reads but the schema doesn't declare (the same files the pre-commit `scan` checks). `--process-env` also counts variables set in your shell (for a name the schema declares, the shell's value wins over the file's). `--json` adds a versioned, value-free report per service.
+**`envshield check`** validates local configuration, and commonly used Docker Compose and Kubernetes manifest patterns, against the contract (see [Known limitations](#known-limitations)). It also scans each service's own source code and fails on a variable the code reads but the contract doesn't declare. With no `--service`, it checks every service. `--process-env` also counts variables set in your shell (for a name the contract declares, the shell's value wins over the file's). `--json` prints a versioned, value-free report (`report_version: 2`).
 
 ```bash
 $ envshield check
@@ -170,9 +214,47 @@ Invalid
 INVALID: 2 invalid, 1 valid.
 ```
 
-Every variable gets one verdict: valid, invalid, could not verify, not required, or error. `check` never calls a value valid unless it read it. A manifest often only *points* at a value (a Kubernetes Secret, a Compose `${VAR}` from the deploy host), and a `.env` can hold a secret manager's reference or an encrypted value (`op://...`, SOPS `ENC[...]`, dotenvx `encrypted:...`), so those variables are "could not verify", and `check` exits 1. When that's expected, accept the specific reason: `envshield check k8s/prod.yaml --accept-unverified=external_reference` exits 0, still lists every unverified variable, and ends with `PASSED WITH UNVERIFIED VALUES`. The reasons you can accept are `host_forward`, `external_reference`, `value_not_inspected` and `secret_manager`. In `--json`, `success` stays `false` for an accepted run.
+Every variable gets one verdict:
 
-**Secret managers.** EnvShield works with whatever secret manager the team uses (Bitwarden, 1Password, Doppler, Infisical, Vault, SOPS, dotenvx, ...) without fetching from it. Name the command that starts a process with your secrets, and every `secret = true` variable is expected from it (`source = "local"` on a field opts it out; `source = "secret-manager"` opts a non-secret in):
+| Verdict | Meaning |
+|---|---|
+| ✓ valid | EnvShield read a value and it satisfies the contract here. |
+| ✗ invalid | What EnvShield read breaks the contract: missing, blank, wrong type, a missing file, an extra or undeclared variable. |
+| ? could not verify | The value (or whether it's required) is outside what EnvShield can read. |
+| · not required | Optional here, and not set. |
+| error | EnvShield couldn't evaluate: a contract or file that doesn't parse, an unreadable file. Says nothing about the configuration. |
+
+**A value is never called valid unless EnvShield read it.** The exit code is the gate: 0 when every variable is valid or not required, 1 otherwise (any invalid, unverified or error), 2 for a usage error.
+
+#### Values EnvShield can't see
+
+A manifest often only *points* at a value, and a `.env` can hold a reference instead of a value, so `check` reports those variables as "could not verify", with a reason:
+
+| Reason | What EnvShield saw |
+|---|---|
+| `host_forward` | A Compose `${VAR}` (with or without a fallback), or a bare `KEY`: the deploy host's environment supplies it. |
+| `external_reference` | A Kubernetes Secret or ConfigMap defined outside the manifest, or a secret manager's reference or an encrypted value in a file (`op://...`, SOPS `ENC[...]`, dotenvx `encrypted:...`). |
+| `value_not_inspected` | A key in a Kubernetes Secret in the same manifest (the key exists; EnvShield doesn't decode the value), or a mounted `.env` nobody served. |
+| `secret_manager` | A variable your secret manager supplies, which a plain `check` doesn't fetch (see [Secret managers](#secret-managers)). |
+
+These fail the check, because a deploy can't be called ready on a value nobody looked at. When that's expected, accept the specific reason:
+
+```console
+$ envshield check --env production --accept-unverified=external_reference
+...
+PASSED WITH UNVERIFIED VALUES (accepted: external_reference)
+```
+
+The run exits 0 but still lists every unverified variable, and never prints VALID for it; in `--json`, the verdict is unchanged and `success` stays `false`, with `gate.result: "pass"` naming what was accepted. A few rules:
+
+- **Name each reason.** There's no `all`: accepting `host_forward` for Compose doesn't also accept a Kubernetes Secret you never meant to trust.
+- **Some things can't be accepted:** an invalid value, an error, and `ambiguous_requirement` (a `requiredIf` whose trigger EnvShield can't read, so it doesn't know whether the variable is required).
+- **Prefer `--runtime` where you can.** A manifest check can only say a value is referenced. `check --runtime` inside the deploy sees the real value, so nothing is unverified there, and `--accept-unverified` isn't allowed with it.
+- `secret_manager` is accepted by default for a local check (your vault is the source of truth for those), unless you ask for `--with-secrets`.
+
+#### Secret managers
+
+EnvShield works with whatever secret manager the team uses (Bitwarden, 1Password, Doppler, Infisical, Vault, SOPS, dotenvx, ...) without fetching from it. Name the command that starts a process with your secrets, and every `secret = true` variable is expected from it (`source = "local"` on a field opts it out; `source = "secret-manager"` opts a non-secret in):
 
 ```yaml
 # envshield.yml
@@ -182,7 +264,9 @@ secrets:
 
 A plain `check` doesn't contact the vault: those variables are "could not verify" (`secret_manager`), accepted by default locally, with a line telling you how to check them. `envshield check --with-secrets` runs that command (after you approve it once; a changed command asks again, and it never runs without a terminal) with EnvShield as the child process, which checks the injected values and reports only names and verdicts back: values never reach the output, and the command's own output is never shown. For a tool that takes the command as one argument, put `{command}` where it goes: `run: "sops exec-env secrets.env '{command}'"`. Running EnvShield inside the command by hand (`bws run -- envshield check`) reads the injected values directly. `envshield setup` runs the same approved command and never asks for or writes a value the secret manager supplies: each is READY "from your secret manager", NEEDS ACCESS (not supplied: you may lack access, or it hasn't been added), or SET YOURSELF (its value there is invalid); it asks only for the rest. `envshield secrets allow` / `revoke` manage the approval; `doctor` reports it. In CI and at deploy, wrap the check yourself: `bws run -- envshield check --runtime --env staging`.
 
-**Environments.** A variable can be optional on a laptop and required in production. Declare the environments in `envshield.yml` and say where each variable is required:
+#### Environments
+
+A variable can be optional on a laptop and required in production. Declare the environments in `envshield.yml` and say where each variable is required:
 
 ```yaml
 # envshield.yml
@@ -202,7 +286,9 @@ requiredIn = ["staging", "production"]
 
 Plain `envshield check` judges your local file (and untagged manifests) by `local`'s requirements, so `GIT_SHA` isn't needed there. `envshield explain GIT_SHA` lists where it's required, `schema diff` says which environment a requiredness change affects (a variable added with `requiredIn = ["production"]` is breaking for production only), and `generate` makes it optional in the generated loader, since that loader runs in every environment. `envshield check --env production` (or `ENVSHIELD_ENV=production`) checks the manifests tagged `production` against production's requirements. `envshield check deploy/production.env --env production` checks one env file the same way. A variable sets at most one of `required`, `requiredIn` or `requiredIf`.
 
-**Deploy-time check.** `envshield check --runtime --env production` checks the environment it runs in, and nothing else: no `.env` or manifest is read or needed, only the names the service's schema declares are read, and values are never printed. A `defaultValue` is never evidence: a required variable that's absent is invalid. It exits 0 only when every variable required in `production` is set and valid, and 1 otherwise. It reads `envshield.yml` and the schema from the working directory (or `--project DIR`). With several services, name one with `--service` or `ENVSHIELD_SERVICE`; it never guesses from the directory. `--process-env`, `--accept-unverified`, a file argument and `--container` can't be combined with it.
+#### Deploy-time check
+
+`envshield check --runtime --env production` checks the environment it runs in, and nothing else: no `.env` or manifest is read or needed, only the names the service's schema declares are read, and values are never printed. A `defaultValue` is never evidence: a required variable that's absent is invalid. It exits 0 only when every variable required in `production` is set and valid, and 1 otherwise. It reads `envshield.yml` and the schema from the working directory (or `--project DIR`). With several services, name one with `--service` or `ENVSHIELD_SERVICE`; it never guesses from the directory. `--process-env`, `--accept-unverified`, a file argument and `--container` can't be combined with it.
 
 Where you put it decides what it proves. It checks *its own* environment, so it must run after every step that changes the environment, immediately before the application starts:
 
@@ -229,11 +315,13 @@ If the application loads its own env file instead (Next.js and many Node apps re
 (cd "$REL" && envshield check .env --env production) || die "configuration incomplete for production"
 ```
 
-**`envshield setup`** — interactive onboarding: fills in whatever's missing, blank, or now-invalid in your local file, prompting with each variable's description.
+#### Setup and the rest
 
-**`envshield doctor`** — a full health check on your project's EnvShield setup at once (config files present, schema/template in sync, deployment manifest registered and valid, and more). `--fix` offers to fix what it can.
+**`envshield setup`** builds or completes your local file and reports each variable as READY, SET YOURSELF, NEEDS ACCESS (a secret manager didn't supply it) or OPTIONAL. It keeps every existing value, writes a `defaultValue` only for an absent variable, never copies a secret from `.env.example`, and writes each file once, atomically. It asks only in a terminal; `--non-interactive` (implied without one) never asks. It exits 1 while a required variable isn't ready.
 
-Want typed, validated config code instead of raw `os.getenv()` calls? **`envshield generate`** compiles the schema into a Python (`pydantic-settings`) or TypeScript (`zod`) module — a secondary, opt-in convenience once the contract exists, not a separate thing to learn.
+**`envshield doctor`** — a full health check on your project's EnvShield setup at once (config files present, schema/template in sync and committable, deployment manifests registered and valid, hooks, agent setup, secret-manager approval, and more). `--fix` offers to fix what it can.
+
+Want typed, validated config code instead of raw `os.getenv()` calls? **`envshield generate`** compiles the schema into a Python (`pydantic-settings`) or TypeScript (`zod`) module — a secondary, opt-in convenience once the contract exists, not a separate thing to learn. A variable not required in every environment is optional in the generated loader, and its `defaultValue` becomes the loader's fallback.
 
 ### Discover
 
@@ -412,9 +500,9 @@ An error that prevents evaluating a service (a bad revision, a schema that fails
 Adopting EnvShield into a project that already has configuration doesn't require rewriting anything:
 
 ```
-.env (existing)
+.env / .env.example / config module (existing)
     ↓
-envshield init --from .env
+envshield init               (or: envshield init --from FILE)
     ↓
 review env.schema.toml       (fix classifications, add descriptions)
     ↓
@@ -424,7 +512,9 @@ envshield check              (your local file satisfies it, and the code
 CI: schema diff + check --since --code-only   (governance from here on)
 ```
 
-`init --from` reads your real values and does most of the schema-writing for you — it always leaves a `"TODO: Add description."` marker as a nudge to review, and any automatic secret/type classification is a starting point, not a final answer. Not using a `.env` file? `envshield init --from config/settings.py` reads a Python config module's assignments via its AST (never executes the file).
+`init` finds a config source by itself and adds the variables the code reads; `init --from FILE` names the source. It does most of the schema-writing for you, but leaves a `"TODO: Add description."` marker on each variable as a nudge to review, and its secret/type classification is a starting point, not a final answer. A value it observed in your local file becomes a `defaultValue` only after you confirm it, and a credential (a password inside a URL, a `*_CREDENTIALS` value) never does. Not using a `.env` file? `envshield init --from config/settings.py` reads a Python config module via its AST (never executes the file). In a repository of service directories, `init` registers each one on the same contract and proposes your Compose and Kubernetes manifests.
+
+Once the contract exists, EnvShield only ever **appends** to it: `service add`, `service discover`, `init --from` and `init --force` add new `[VAR]` tables at the end, each block headed by a comment naming the command and date, and never rewrite or reorder what you wrote by hand. A secret appended this way is always granted to the service that reads it.
 
 ---
 
@@ -450,15 +540,12 @@ defaultValue = "9000"
 
 ```yaml
 # envshield.yml
+schema: env.schema.toml    # the project contract, used by every service
 services:
   api:
-    schema: env.schema.toml
-    dir: api
-    local_file: api/.env
+    dir: api                # api/.env is its local file
   worker:
-    schema: env.schema.toml
     dir: worker
-    local_file: worker/.env
 manifests:
   - file: docker-compose.yml
     containers:       # Compose service -> EnvShield service
@@ -468,19 +555,22 @@ manifests:
 
 A few rules keep this safe:
 
-- **A secret in a shared schema must name its services.** An unscoped secret is an error, so a secret never reaches a service by accident.
-- **Each service sharing a schema has its own `dir:`.** Two services can't claim the same directory (`service add` writes `dir:` for you).
+- **A secret in a shared contract must name its services.** An unscoped secret is an error, so a secret never reaches a service by accident.
+- **Each service sharing a contract has its own `dir:`.** Two services can't claim the same directory (`service add` writes `dir:` for you).
 - **A registered manifest maps containers to services.** `check` then validates every mapped container against its own service's variables.
 
-The full model is in [docs/architecture/shared-system-schema.md](docs/architecture/shared-system-schema.md). One schema per service still works too, with shared variables composed through `extends` (see [Composing schemas](#composing-schemas-extends)).
+The full model is in [docs/architecture/shared-system-schema.md](docs/architecture/shared-system-schema.md).
 
 ```bash
-envshield service discover     # finds service-like directories, registers + seeds each one
+envshield service discover     # finds service-like directories and registers each on the contract
 envshield service list
-envshield check --service api
+envshield check                # every service
+envshield check --service api  # just one
 ```
 
-Every command is service-aware. `--service` is optional with exactly one service configured, inferred automatically when you're standing inside a registered service's own directory, and only prompted for interactively when there's more than one and neither applies.
+Every command that looks at the whole project (`check`, `doctor`, `schema diff`, `schema sync`) covers every service unless `--service` narrows it; where you run it from doesn't matter. `setup` asks which service to set up, with "All services" first.
+
+**Several schemas already?** One schema per service (each service entry with its own `schema:`, often sharing variables through `extends`) still works unchanged, and `doctor` suggests moving to one contract. `envshield schema merge` does it: it reads every service's schema, writes one `env.schema.toml` (a secret is granted only to the services that had it; differing descriptions or non-secret defaults become per-service values), and refuses, listing the conflicts, when two schemas disagree on a variable's type, secrecy, `enum`, `pattern` or requiredness. Before switching `envshield.yml` over (after you confirm, or with `--yes`), it runs `check` for every service under both layouts, and applies nothing if any verdict would change. It never deletes or edits your old schema files; comments aren't carried over.
 
 ### Discovering reads in a shared library (`additional_source_roots`)
 
@@ -678,7 +768,7 @@ envshield hook remove --yes    # skip the confirmation prompt
 
 ## Known limitations
 
-EnvShield is built around the patterns real projects actually use. A few narrower cases aren't handled yet. None of them let a secret leak:
+EnvShield is built around the patterns real projects actually use. A few narrower cases aren't handled yet. None of them let a secret leak, and none of them is ever reported as valid:
 
 - **Docker Compose:** a value with any `${VAR}` or `$VAR` reference in it, with or without an operator (`-`, `:-`, `?`, `:?`, `+`, `:+`), comes from the deploy host, which a static check can't see, so `check` reports it as could not verify (`host_forward`). A `${VAR-x}`/`${VAR:-x}` fallback that itself breaks the contract is still invalid. Interpolation inside an `env_file` isn't evaluated.
 - **Kubernetes:** `env[].valueFrom.secretKeyRef`/`configMapKeyRef` are matched by the container's environment-variable name (`env[].name`) — name your schema variable after the env var, not the key — and, when the referenced Secret/ConfigMap is defined in the same manifest, the referenced key is validated to actually exist there. `envFrom.prefix` is applied. `initContainers` are selectable via `--container` but never auto-selected by default.
@@ -686,6 +776,9 @@ EnvShield is built around the patterns real projects actually use. A few narrowe
 - **.env:** multiline quoted values aren't supported.
 - **Windows:** the write-safety fix for a failed permission change (BL-162) hasn't been run on Windows; where `os.fchmod` is missing (Windows before Python 3.13) it's skipped, which is tested on Linux by simulation only.
 - **CI:** runs on Ubuntu only (Python 3.10–3.12).
+- **SARIF:** locations are relative to the EnvShield project, so Code Scanning places them correctly only when `envshield.yml` is at the repository root ([#143](https://github.com/rabbilyasar/envshield/issues/143)).
+- **`check --runtime`** needs Python and EnvShield in the deploy environment, and proves only what its own process sees (see [Deploy-time check](#deploy-time-check)). Compose interpolation isn't resolved against the deploy host's environment, so a Compose `${VAR}` stays "could not verify"; run `check --runtime` inside the container to see the value.
+- **Kubernetes Secret values** in the same manifest aren't decoded: an existing key is "could not verify" (`value_not_inspected`), a missing key is invalid.
 
 These are bounded, tracked engineering work — see the [roadmap](ROADMAP.md) for what's next and what EnvShield deliberately isn't building.
 

@@ -1,13 +1,14 @@
 # EnvShield Roadmap
 
-EnvShield makes sure every service and every deploy gets the configuration
-it needs, and tells you before something breaks. It does that from one
+EnvShield's job: every service and every deploy gets the configuration it
+needs, and you find out before something breaks. It does that from one
 committed contract, `env.schema.toml`, checked against your code, your local
 files and your deployment manifests. Development and deployment are where it
 leads; onboarding works with the secret tool your team already uses.
 
 This page describes direction, not a schedule. Items under **Now** are
-shipped and in real use today. **v5** is the release in progress, in the
+released (v4.9.1) and in real use today; v5 changes several of them, as
+listed in [docs/migration-v5.md](docs/migration-v5.md). **v5** is the release in progress, in the
 order it is being built. Items under **After v5** are directions we
 intend to pursue, but not on committed dates — sequencing can shift based
 on what we learn from real usage. Items under **Exploring** depend on
@@ -101,8 +102,9 @@ issue.
    ([#23](https://github.com/rabbilyasar/envshield/issues/23),
    [#24](https://github.com/rabbilyasar/envshield/issues/24))
 5. **Deploy-time check** — `check --runtime --env production` checks the
-   environment it runs in, so a deploy missing a required variable fails at
-   that step instead of at startup.
+   environment it runs in, so a deploy that runs it as its last step before
+   starting the application fails there, instead of at startup, when a
+   required variable is missing.
    ([#25](https://github.com/rabbilyasar/envshield/issues/25))
 6. **A smaller, consistent CLI** — overlapping commands folded into
    `check` (`undeclared` becomes `check --since`, `import` becomes

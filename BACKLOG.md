@@ -303,6 +303,7 @@ Three independent skip mechanisms exist in `scanner.py` besides the already-trac
 - **Release override (2026-10-14, v4.8.1):** the user explicitly overrode this open P1 again, for the v4.8.1 release only, after its release-readiness review, on the same grounds. v4.8.1 ships only the BL-182 fix and doesn't touch the scanner's file collection. Does not carry to any later release; V1 doesn't address it, so it comes up again at v4.9.0.
 - **Release override (2026-10-15, v4.9.0):** the user explicitly overrode this open P1 again, for the v4.9.0 release only, after its release-readiness review, on the same grounds. v4.9.0 doesn't touch the scanner's file collection. Does not carry to any later release. No v5 issue fixes it yet, so it needs scheduling or another override at the next release.
 - **Release override (2026-10-15, v4.9.1):** the user explicitly overrode this open P1 again, for the v4.9.1 release only (a dependency-only fix, BL-189). Does not carry to any later release; still needs scheduling.
+- **Status note (2026-12-03, #28):** superseded: fixed by [#77](https://github.com/rabbilyasar/envshield/issues/77) (merged `e4986b7`, PR #78); see the Status line above and the Fix bullet below. The Decision line that follows is the original record.
 - **Decision:** Open, backlog. Not implemented — recorded per `BL-004`'s design pass, deepened by this pass's investigation, per explicit instruction not to fix incidentally-discovered issues. `BL-004` itself was implemented and fixed 2026-08-26 without touching any of this entry's three named code sites (`_collect_files_to_scan`, `_scan_single_file`, `_get_diff_lines` are all unchanged in that fix's diff) — confirmed, not just assumed.
 - **Target:** `BL-004`'s `"complete": not skipped` field exists in shipped, committed code, exactly as generically named/scoped as this entry's own Dependencies line anticipated — this finding's eventual fix should extend that field's population (e.g. folding `skipped_symlinks`/an unreadable-file list into the same `skipped` computation `_scan_files` already returns) rather than introducing a second, parallel completeness signal.
 - **Release-gate review (2026-08-30, `4.6.2` prep):** Re-examined against the corrected whole-backlog gate (see `CLAUDE.md`/`AGENTS.md`'s "Release blockers" subsection) alongside every other open P0/P1. **DEFER — not release-blocking for `4.6.2`.** Independently re-verified this pass, against the real installed CLI, that sub-cases 1 (symlink) and 2 (unreadable file) are structurally incapable of defeating the installed pre-commit hook, for the same architectural reason already recorded above: `--staged` mode never reads from the raw filesystem (`git_utils.get_staged_file_content` reads git's object store), so `_scan_single_file`'s on-disk `except (IOError, OSError)` branch is unreachable in that path — confirmed directly with a `chmod 000` staged file, which `scan --staged` still caught and blocked (exit 1), not merely inferred from the symlink case already on record. Sub-case 3 is the only one that reaches `--staged`, but requires an abnormal git-internal failure, not an ordinary mistake. This is the decisive difference from `BL-005`: `BL-005` combined a trivial, everyday trigger *with* a proven hook bypass in the same scenario; `BL-095` never combines both properties in one sub-case. P1 remains the correct classification (a real, silent false-clean on non-staged `scan --json`/CI usage) — this review changes only the release-blocking determination, not the priority.
@@ -1668,7 +1669,7 @@ Source: the EnvShield v5 planning audit, 2026-10-07, which found eight places wh
 
 ### BL-163 — A reference to a value outside the file is reported `ok, present, valid: true` (F1)
 
-Type: `ROBUSTNESS` / `REPORT HONESTY` · Evidence: `CONFIRMED` (live, 2026-10-14) · Priority: **P1** until [#10](https://github.com/rabbilyasar/envshield/issues/10) lands (the report claims `valid: true` for a value never seen); **P2** afterwards (the gate half, deliberate, v5) · Status: **report fixed (`6e9dbec`, released in `v4.8.0`); gate fixed by V1-3 ([#17](https://github.com/rabbilyasar/envshield/issues/17), branch, unmerged)**
+Type: `ROBUSTNESS` / `REPORT HONESTY` · Evidence: `CONFIRMED` (live, 2026-10-14) · Priority: **P1** until [#10](https://github.com/rabbilyasar/envshield/issues/10) lands (the report claims `valid: true` for a value never seen); **P2** afterwards (the gate half, deliberate, v5) · Status: **report fixed (`6e9dbec`, released in `v4.8.0`); gate fixed by V1-3 ([#17](https://github.com/rabbilyasar/envshield/issues/17), merged `c5aa9f5`, PR #69)**
 Component: `parsers/_base.py` (`UNRESOLVED_VALUE`), `parsers/_kubernetes.py`, `parsers/_docker_compose.py`, `core/schema_manager.py::diff_against_schema`, `core/evaluator.py` (variable entry, `valid`)
 Source: v5 planning audit, 2026-10-07 — alias **F1**.
 
@@ -1680,11 +1681,11 @@ Source: v5 planning audit, 2026-10-07 — alias **F1**.
 - **Decision:** **Report: fixed in v4.8.0 by [#10](https://github.com/rabbilyasar/envshield/issues/10).** **Report fixed by R0-5 ([#10](https://github.com/rabbilyasar/envshield/issues/10), `6e9dbec`):** the variable is `valid: null` (never `true`), its per-source status is `not_visible`, its name is in `summary.unverified`, and the human `check` line names it instead of saying "perfectly in sync". Exit code, `success` and `results` are unchanged. Tests: `test_evaluator.py::TestValuesEnvShieldNeverSaw` (fail against the previous code). **Gate: a deliberate, documented limitation in v4.8.0 — `check` keeps passing these values — fixed in v5 ([#16](https://github.com/rabbilyasar/envshield/issues/16), [#17](https://github.com/rabbilyasar/envshield/issues/17)).** The static/runtime boundary in charter §7 means an external value cannot be validated here; v5 is where "unverified" becomes a visible verdict the gate can act on.
 - **V1-1 ([#15](https://github.com/rabbilyasar/envshield/issues/15), 2026-10-19):** root cause removed. `UNRESOLVED_VALUE`, `has_unresolved_source` and `fallback_keys` are gone; parsers report typed states (`Concrete`, `Forwarded`, `External`, `KeyPresent`; a missing key is absent; `ValueStates.unbound` for an envFrom outside the file), in `parsers/_base.py`. Consumers still judge them as v4.8.0 did, so verdicts and the gate are unchanged until V1-2 ([#16](https://github.com/rabbilyasar/envshield/issues/16)).
 - **V1-2 (#16, 2026-10-19, merged `c3f3bcf`):** report v2 gives these values COULD NOT VERIFY (`external_reference`, `host_forward`) per variable and source, and `summary.verdict` is never `valid` while one remains; an invariant test checks that VALID only comes from a validated Concrete value. The gate (exit code, `success`) is still V1-3 ([#17](https://github.com/rabbilyasar/envshield/issues/17)). The same applies to `BL-164` (union: a non-concrete value is never "ok" in the verdict), `BL-166` (in-file Secret: `value_not_inspected`) and `BL-169` (`invalid_fallback` / `host_forward`, with `-` and `:-` described differently).
-- **V1-3 ([#17](https://github.com/rabbilyasar/envshield/issues/17), 2026-10-19, branch, unmerged):** **gate fixed.** `check`'s exit code is now the gate on the v5 verdict: a value EnvShield couldn't verify exits 1 and `success` is `false`, unless every unverified reason is accepted with `--accept-unverified=REASON` (`host_forward`, `external_reference`, `value_not_inspected`). An accepted run exits 0, keeps the `unverified` verdict and `success: false`, and ends with "PASSED WITH UNVERIFIED VALUES". The v1 `results` and `summary.clean` keep their v4.8.0 meaning. Tests: `test_evaluator.py::TestValuesEnvShieldNeverSaw` (gate fails, and passes only for the accepted reason), `test_cli.py::TestGate`.
+- **V1-3 ([#17](https://github.com/rabbilyasar/envshield/issues/17), 2026-10-19, merged `c5aa9f5`, PR #69):** **gate fixed.** `check`'s exit code is now the gate on the v5 verdict: a value EnvShield couldn't verify exits 1 and `success` is `false`, unless every unverified reason is accepted with `--accept-unverified=REASON` (`host_forward`, `external_reference`, `value_not_inspected`). An accepted run exits 0, keeps the `unverified` verdict and `success: false`, and ends with "PASSED WITH UNVERIFIED VALUES". The v1 `results` and `summary.clean` keep their v4.8.0 meaning. Tests: `test_evaluator.py::TestValuesEnvShieldNeverSaw` (gate fails, and passes only for the accepted reason), `test_cli.py::TestGate`.
 
 ### BL-164 — `completeness: union` treats a placeholder as satisfying a key (F2)
 
-Type: `ROBUSTNESS` / `REPORT HONESTY` · Evidence: `CONFIRMED` (live, 2026-10-14) · Priority: **P1** until [#10](https://github.com/rabbilyasar/envshield/issues/10) lands; **P2** afterwards (gate half, v5) · Status: **report fixed (`6e9dbec`, released in `v4.8.0`); gate fixed by V1-3 ([#17](https://github.com/rabbilyasar/envshield/issues/17), branch, unmerged)**
+Type: `ROBUSTNESS` / `REPORT HONESTY` · Evidence: `CONFIRMED` (live, 2026-10-14) · Priority: **P1** until [#10](https://github.com/rabbilyasar/envshield/issues/10) lands; **P2** afterwards (gate half, v5) · Status: **report fixed (`6e9dbec`, released in `v4.8.0`); gate fixed by V1-3 ([#17](https://github.com/rabbilyasar/envshield/issues/17), merged `c5aa9f5`, PR #69)**
 Component: `core/schema_manager.py::_union_key_status`, `core/evaluator.py` (union branch)
 Source: v5 planning audit, 2026-10-07 — alias **F2**.
 
@@ -1694,7 +1695,7 @@ Source: v5 planning audit, 2026-10-07 — alias **F2**.
 - **Impact:** same as `BL-163`, in the one mode that is supposed to prove "present *and valid* somewhere."
 - **Relationships:** `BL-163` (F1), `BL-030` (union design; its "union means presence, not values" rule is unchanged). Not a regression of `BL-030`: the carve-out mirrors the single-source one.
 - **Decision:** **Report: fixed in v4.8.0 by [#10](https://github.com/rabbilyasar/envshield/issues/10).** **Report fixed by R0-5 ([#10](https://github.com/rabbilyasar/envshield/issues/10), `6e9dbec`):** the variable is `valid: null` (never `true`), its per-source status is `not_visible`, its name is in `summary.unverified`, and the human `check` line names it instead of saying "perfectly in sync". Exit code, `success` and `results` are unchanged. Tests: `test_evaluator.py::TestValuesEnvShieldNeverSaw` (fail against the previous code). The union pass/fail decision (`_union_key_status`) is unchanged. **Gate: deliberate limitation in v4.8.0; fixed in v5.**
-- **V1-3 ([#17](https://github.com/rabbilyasar/envshield/issues/17), 2026-10-19, branch, unmerged):** **gate fixed.** `check`'s exit code is now the gate on the v5 verdict: a value EnvShield couldn't verify exits 1 and `success` is `false`, unless every unverified reason is accepted with `--accept-unverified=REASON` (`host_forward`, `external_reference`, `value_not_inspected`). An accepted run exits 0, keeps the `unverified` verdict and `success: false`, and ends with "PASSED WITH UNVERIFIED VALUES". The v1 `results` and `summary.clean` keep their v4.8.0 meaning. Tests: `test_evaluator.py::TestValuesEnvShieldNeverSaw` (gate fails, and passes only for the accepted reason), `test_cli.py::TestGate`.
+- **V1-3 ([#17](https://github.com/rabbilyasar/envshield/issues/17), 2026-10-19, merged `c5aa9f5`, PR #69):** **gate fixed.** `check`'s exit code is now the gate on the v5 verdict: a value EnvShield couldn't verify exits 1 and `success` is `false`, unless every unverified reason is accepted with `--accept-unverified=REASON` (`host_forward`, `external_reference`, `value_not_inspected`). An accepted run exits 0, keeps the `unverified` verdict and `success: false`, and ends with "PASSED WITH UNVERIFIED VALUES". The v1 `results` and `summary.clean` keep their v4.8.0 meaning. Tests: `test_evaluator.py::TestValuesEnvShieldNeverSaw` (gate fails, and passes only for the accepted reason), `test_cli.py::TestGate`.
 
 ### BL-165 — A `requiredIf` trigger that EnvShield cannot see silently drops the dependent requirement (F3)
 
@@ -1711,7 +1712,7 @@ Source: v5 planning audit, 2026-10-07 — alias **F3**.
 
 ### BL-166 — An in-manifest Kubernetes Secret whose key exists is reported valid without inspecting its value (F4)
 
-Type: `BUG` / `FALSE-CLEAN` · Evidence: `CONFIRMED` (live, 2026-10-14) · Priority: **P1**, both halves (the value is in the file EnvShield was given) · Status: **report fixed (`6e9dbec`, released in `v4.8.0`); gate fixed by V1-3 ([#17](https://github.com/rabbilyasar/envshield/issues/17), branch, unmerged); the v4.8.0–v4.9.1 overrides end with it**
+Type: `BUG` / `FALSE-CLEAN` · Evidence: `CONFIRMED` (live, 2026-10-14) · Priority: **P1**, both halves (the value is in the file EnvShield was given) · Status: **report fixed (`6e9dbec`, released in `v4.8.0`); gate fixed by V1-3 ([#17](https://github.com/rabbilyasar/envshield/issues/17), merged `c5aa9f5`, PR #69); the v4.8.0–v4.9.1 overrides end with it**
 Component: `parsers/_kubernetes.py` (`env` loop, `secretKeyRef` branch), `core/schema_manager.py::diff_against_schema`
 Source: v5 planning audit, 2026-10-07 — alias **F4**.
 
@@ -1725,7 +1726,7 @@ Source: v5 planning audit, 2026-10-07 — alias **F4**.
 - **Release override (2026-10-14, v4.8.1):** the user explicitly overrode this open P1 gate half again, for the v4.8.1 release only, after its release-readiness review. v4.8.1 ships only the BL-182 fix and leaves this behavior exactly as in v4.8.0; the limitation stays documented in CHANGELOG `[4.8.0]`, corrected in `[4.8.1]` (BL-178). Does not carry to any later release.
 - **Release override (2026-10-15, v4.9.0):** the user explicitly overrode this open P1 gate half again, for the v4.9.0 release only, after its release-readiness review. v4.9.0 doesn't touch the gate; it is fixed in V1 (#16, #17). Does not carry to any later release.
 - **Release override (2026-10-15, v4.9.1):** the user explicitly overrode this open P1 gate half again, for the v4.9.1 release only (a dependency-only fix, BL-189). Does not carry to any later release.
-- **V1-3 ([#17](https://github.com/rabbilyasar/envshield/issues/17), 2026-10-19, branch, unmerged):** **gate fixed.** `check`'s exit code is now the gate on the v5 verdict: a value EnvShield couldn't verify exits 1 and `success` is `false`, unless every unverified reason is accepted with `--accept-unverified=REASON` (`host_forward`, `external_reference`, `value_not_inspected`). An accepted run exits 0, keeps the `unverified` verdict and `success: false`, and ends with "PASSED WITH UNVERIFIED VALUES". The v1 `results` and `summary.clean` keep their v4.8.0 meaning. Tests: `test_evaluator.py::TestValuesEnvShieldNeverSaw` (gate fails, and passes only for the accepted reason), `test_cli.py::TestGate`.
+- **V1-3 ([#17](https://github.com/rabbilyasar/envshield/issues/17), 2026-10-19, merged `c5aa9f5`, PR #69):** **gate fixed.** `check`'s exit code is now the gate on the v5 verdict: a value EnvShield couldn't verify exits 1 and `success` is `false`, unless every unverified reason is accepted with `--accept-unverified=REASON` (`host_forward`, `external_reference`, `value_not_inspected`). An accepted run exits 0, keeps the `unverified` verdict and `success: false`, and ends with "PASSED WITH UNVERIFIED VALUES". The v1 `results` and `summary.clean` keep their v4.8.0 meaning. Tests: `test_evaluator.py::TestValuesEnvShieldNeverSaw` (gate fails, and passes only for the accepted reason), `test_cli.py::TestGate`.
 
 ### BL-167 — The JSON report says `valid: true` for a blank value (F5)
 
@@ -1755,7 +1756,7 @@ Source: v5 planning audit, 2026-10-07 — alias **F6**.
 
 ### BL-169 — A Compose `${VAR-x}` / `${VAR:-x}` fallback is validated as the deployed value, and `-` and `:-` are treated alike (F7)
 
-Type: `DEPLOYMENT` / `REPORT HONESTY` · Evidence: `CONFIRMED` (live, 2026-10-14) · Priority: **P2** (same class as `BL-011`) · Status: **report fixed (`6e9dbec`, released in `v4.8.0`); gate fixed by V1-3 ([#17](https://github.com/rabbilyasar/envshield/issues/17), branch, unmerged)**
+Type: `DEPLOYMENT` / `REPORT HONESTY` · Evidence: `CONFIRMED` (live, 2026-10-14) · Priority: **P2** (same class as `BL-011`) · Status: **report fixed (`6e9dbec`, released in `v4.8.0`); gate fixed by V1-3 ([#17](https://github.com/rabbilyasar/envshield/issues/17), merged `c5aa9f5`, PR #69)**
 Component: `parsers/_docker_compose.py` (`_INTERPOLATION_RE`, `_resolve_interpolation`)
 Source: v5 planning audit, 2026-10-07 — alias **F7**.
 
@@ -1766,7 +1767,7 @@ Source: v5 planning audit, 2026-10-07 — alias **F7**.
 - **Relationships:** `BL-011` sub-item 1 (made `${VAR-default}` resolve at all, fixed 2026-09-03; this entry is the validation semantics on top of it); `BL-163`.
 - **Decision:** **Report: fixed in v4.8.0 by [#10](https://github.com/rabbilyasar/envshield/issues/10).** **Report fixed by R0-5 ([#10](https://github.com/rabbilyasar/envshield/issues/10), `6e9dbec`):** the variable is `valid: null` (never `true`), its per-source status is `not_visible`, its name is in `summary.unverified`, and the human `check` line names it instead of saying "perfectly in sync". Exit code, `success` and `results` are unchanged. Tests: `test_evaluator.py::TestValuesEnvShieldNeverSaw` (fail against the previous code). The Compose parser now records which values are fallbacks (`BaseParser.fallback_keys`); a valid fallback is `not_visible`, an invalid one still fails as before. `-` and `:-` are still treated alike (v5). **Gate: deliberate limitation in v4.8.0; fixed in v5.** No override needed (P2).
 - **V1-1 ([#15](https://github.com/rabbilyasar/envshield/issues/15), 2026-10-19):** the parser now records `-` and `:-` apart (`Forwarded(var, operator, fallback)`), and also `:?` and `+`. Judgment is unchanged until V1-2 ([#16](https://github.com/rabbilyasar/envshield/issues/16)). Two operators are still read as literal text: see `BL-195`.
-- **V1-3 ([#17](https://github.com/rabbilyasar/envshield/issues/17), 2026-10-19, branch, unmerged):** **gate fixed.** `check`'s exit code is now the gate on the v5 verdict: a value EnvShield couldn't verify exits 1 and `success` is `false`, unless every unverified reason is accepted with `--accept-unverified=REASON` (`host_forward`, `external_reference`, `value_not_inspected`). An accepted run exits 0, keeps the `unverified` verdict and `success: false`, and ends with "PASSED WITH UNVERIFIED VALUES". The v1 `results` and `summary.clean` keep their v4.8.0 meaning. Tests: `test_evaluator.py::TestValuesEnvShieldNeverSaw` (gate fails, and passes only for the accepted reason), `test_cli.py::TestGate`.
+- **V1-3 ([#17](https://github.com/rabbilyasar/envshield/issues/17), 2026-10-19, merged `c5aa9f5`, PR #69):** **gate fixed.** `check`'s exit code is now the gate on the v5 verdict: a value EnvShield couldn't verify exits 1 and `success` is `false`, unless every unverified reason is accepted with `--accept-unverified=REASON` (`host_forward`, `external_reference`, `value_not_inspected`). An accepted run exits 0, keeps the `unverified` verdict and `success: false`, and ends with "PASSED WITH UNVERIFIED VALUES". The v1 `results` and `summary.clean` keep their v4.8.0 meaning. Tests: `test_evaluator.py::TestValuesEnvShieldNeverSaw` (gate fails, and passes only for the accepted reason), `test_cli.py::TestGate`.
 
 ### BL-170 — The generated zod loader turns an empty `int`/`float`/`port` into `0` (F8)
 
@@ -1808,7 +1809,7 @@ Source: found while verifying the SHAs R0-3 was asked to correct (`BL-023`, `BL-
 
 ### BL-193 — `import` from a manifest wrote the placeholder text as a `defaultValue`
 
-Type: `BUG` · Evidence: `CONFIRMED` (live, v4.9.1, 2026-10-19) · Priority: **P2** (an `import` result is a draft the user is told to review; no value leaks, but release-philosophy question 4, "corrupt generated schemas", applies) · Status: **placeholder half fixed by [#15](https://github.com/rabbilyasar/envshield/issues/15) (merged `b30e793`); expression half fixed by V1-3 ([#17](https://github.com/rabbilyasar/envshield/issues/17), branch, unmerged); the `:-` fallback default is kept**
+Type: `BUG` · Evidence: `CONFIRMED` (live, v4.9.1, 2026-10-19) · Priority: **P2** (an `import` result is a draft the user is told to review; no value leaks, but release-philosophy question 4, "corrupt generated schemas", applies) · Status: **placeholder half fixed by [#15](https://github.com/rabbilyasar/envshield/issues/15) (merged `b30e793`); expression half fixed by V1-3 ([#17](https://github.com/rabbilyasar/envshield/issues/17), merged `c5aa9f5`, PR #69); the `:-` fallback default is kept**
 Component: `core/importer.py::generate_schema_from_file` (via `get_vars(get_values=True)` on a manifest parser)
 Source: found while tracing `UNRESOLVED_VALUE` consumers for V1-1.
 
@@ -1830,7 +1831,7 @@ Source: found while mapping every Kubernetes shape to a V1-1 state; not in the p
 
 ### BL-195 — Compose `${VAR?err}` and `${VAR:+alt}` are still read as literal values
 
-Type: `DEPLOYMENT` / `REPORT HONESTY` · Evidence: `CONFIRMED` (code and test, 2026-10-19) · Priority: **P2** (same class as `BL-169`) · Status: **operators fixed by V1-2 (#16, merged `c3f3bcf`); keying fixed by V1-3 ([#17](https://github.com/rabbilyasar/envshield/issues/17), branch, unmerged)**
+Type: `DEPLOYMENT` / `REPORT HONESTY` · Evidence: `CONFIRMED` (code and test, 2026-10-19) · Priority: **P2** (same class as `BL-169`) · Status: **operators fixed by V1-2 (#16, merged `c3f3bcf`); keying fixed by V1-3 ([#17](https://github.com/rabbilyasar/envshield/issues/17), merged `c5aa9f5`, PR #69)**
 Component: `parsers/_docker_compose.py` (`_INTERPOLATION_RE`)
 Source: V1-1 implementation.
 
@@ -1860,7 +1861,7 @@ they're answered, per explicit instruction.
 
 ### BL-197 — The invocation verdict could be `not_required`, outside report v2's closed set
 
-Type: `BUG` / `REPORT CONTRACT` · Evidence: `CONFIRMED` (test, 2026-10-19) · Priority: **P3** (the human output already said VALID; the exit code was 0 either way) · Status: **fixed by V1-3 ([#17](https://github.com/rabbilyasar/envshield/issues/17), branch, unmerged)**
+Type: `BUG` / `REPORT CONTRACT` · Evidence: `CONFIRMED` (test, 2026-10-19) · Priority: **P3** (the human output already said VALID; the exit code was 0 either way) · Status: **fixed by V1-3 ([#17](https://github.com/rabbilyasar/envshield/issues/17), merged `c5aa9f5`, PR #69)**
 Component: `core/evaluator.py::ServiceEvaluation.verdict`
 Source: V1-3 implementation, while making `success` strict.
 
@@ -1914,7 +1915,7 @@ Source: V1-3 implementation; `uv run pytest` modified the file.
 
 ### BL-199 — A Compose value with an embedded `${VAR}` is judged on its text, and can be VALID
 
-Type: `DEPLOYMENT` / `REPORT HONESTY` · Evidence: `CONFIRMED` (live, V1-3 branch, 2026-10-19) · Priority: **P2** (manifest-only shape; same class as `BL-169`; it does break the plan §10 VALID invariant) · Status: **fixed by [#68](https://github.com/rabbilyasar/envshield/issues/68) (branch, unmerged)**
+Type: `DEPLOYMENT` / `REPORT HONESTY` · Evidence: `CONFIRMED` (live, V1-3 branch, 2026-10-19) · Priority: **P2** (manifest-only shape; same class as `BL-169`; it does break the plan §10 VALID invariant) · Status: **fixed by [#68](https://github.com/rabbilyasar/envshield/issues/68) (merged `7fa590b`, PR #70)**
 Component: `parsers/_docker_compose.py::_resolve_interpolation`
 Source: V1-3 implementation, while rewriting README's Compose limitation.
 
@@ -2416,6 +2417,17 @@ Component: `.pre-commit-hooks.yaml`
 - **Proposal:** a third hook, `envshield-scan`, with `entry: envshield hook run pre-commit`. No new logic.
 - **Why not in #46:** the issue approved two hooks.
 - **Relationships:** `BL-179`/#46.
+
+### BL-233 — `init --help` promised a framework template that #44 removed
+
+Type: `DOCUMENTATION` · Evidence: `CONFIRMED` (2026-12-03, during #28's manual pass) · Priority: **P3** · Status: **fixed by [#28](https://github.com/rabbilyasar/envshield/issues/28), 2026-12-03**
+Component: `cli.py::init` (docstring, shown by `envshield --help` and `init --help`)
+
+- **Current behavior:** the help read "builds env.schema.toml from your real config if one is found, otherwise a framework-aware template", and the long help said it "imports real config the same way 'import' does". Since #44 (`BL-180`) `init` writes no template (with nothing to read, the contract starts empty and is filled from the code's reads), and `import` is deprecated (#42).
+- **Fix:** the help now says `init` builds the contract "from your real config and the variables your code reads", that a contract with nothing to read starts empty, and names `init --from FILE` instead of `import`. Test: `test_cli_consolidation.py::test_init_help_promises_no_template` (fails on `main`).
+- **Relationships:** `BL-180`/#44, #42.
+
+**Status corrections, 2026-12-03 (#28).** `BL-163`, `BL-164`, `BL-166`, `BL-169` and the other entries that said the V1-3 gate fix was "branch, unmerged" now record its merge (`c5aa9f5`, PR #69); `BL-199`'s fix by #68 is recorded as merged (`7fa590b`, PR #70); `BL-095`'s superseded "Open, backlog" decision is marked as such (fixed by #77, `e4986b7`).
 
 **Real-repository trial, 2026-12-03 (#46).** The action's commands and both pre-commit hooks ran on fresh throwaway clones in `~/envshield-trials/2026-12-03-ci-action`: kemonchilo (configured, with its real `.env`) and formbricks, documenso, langfuse and cal.com (shallow clones, `init --yes`, committed locally). EnvShield was installed the way the action installs it (`pip install` of the branch into a new venv). Results:
 - `check --code-only` (the action's default) exited 0 on all five: kemonchilo 1.0 s, documenso 4.3 s, cal.com 6.1 s, formbricks 15.7 s, langfuse 16.7 s.

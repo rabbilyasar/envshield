@@ -1080,7 +1080,11 @@ notices (merged `09af34a`, PR #135). Phase 7 has started: V7-1
 V7-4 ([#46](https://github.com/rabbilyasar/envshield/issues/46),
 `BL-179`) adds a GitHub Action (`action.yml`) and pre-commit hooks
 (`.pre-commit-hooks.yaml`) that wrap `check`; it found `BL-231` (#143)
-and `BL-232` (#144). Next: #28, #29.
+and `BL-232` (#144) (merged `b0a16cc`, PR #145). V7-2
+([#28](https://github.com/rabbilyasar/envshield/issues/28)): the README
+leads with `init` → `setup` → `check`, and
+[docs/migration-v5.md](docs/migration-v5.md) lists every v4 → v5
+change; the website follows in `envshield_website`. Next: #29.
 The full order is
 ROADMAP.md's "v5 — in progress". Nothing since `v4.9.1` is released.
 
