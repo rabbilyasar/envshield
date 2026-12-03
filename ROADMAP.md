@@ -7,9 +7,9 @@ files and your deployment manifests. Development and deployment are where it
 leads; onboarding works with the secret tool your team already uses.
 
 This page describes direction, not a schedule. Items under **Now** are
-released (v4.9.1) and in real use today; v5 changes several of them, as
-listed in [docs/migration-v5.md](docs/migration-v5.md). **v5** is the release in progress, in the
-order it is being built. Items under **After v5** are directions we
+in real use today. v5.0.0 was released on 2026-12-03; what it changed is
+listed in [docs/migration-v5.md](docs/migration-v5.md). **v5** records the
+order it was built in. Items under **After v5** are directions we
 intend to pursue, but not on committed dates — sequencing can shift based
 on what we learn from real usage. Items under **Exploring** depend on
 actual user demand showing up before we'd build them at all. For the exact
@@ -56,7 +56,7 @@ What you can already do with EnvShield:
 
 ---
 
-## v5 — in progress
+## v5 — released (v5.0.0, 2026-12-03)
 
 v5 makes EnvShield trustworthy on real projects and gives it one clear job:
 **every service and every deploy gets the configuration it needs, and you
