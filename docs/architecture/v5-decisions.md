@@ -22,7 +22,7 @@ inside the copied text (§4, §8, §10, §11) point at the plan, not at this fil
 ([#23](https://github.com/rabbilyasar/envshield/issues/23)) updates it, since
 that's where the `requiredIf` + `defaultValue` change (Q3) is implemented.
 
-**Build order.** [ROADMAP.md](../../ROADMAP.md)'s "v5 — in progress"
+**Build order.** [ROADMAP.md](../../ROADMAP.md)'s "v5 — released"
 section is the authoritative order. It was written with A3 on 2026-10-14
 and differs from A3's wording in one place: it puts the CLI work (V0-2b #42,
 V6-2 #45, and since 2026-10-19 V6-3 #63) before onboarding (V3).

@@ -12,7 +12,8 @@ findings, limitations, and their reproduction evidence — see
 not*; ROADMAP.md says what's *done*, *in progress*, and *next*; BACKLOG.md
 is the operational record behind both.
 
-Last revised: 2026-10-27: the Engineering Task Workflow now requires a
+Last revised: 2026-12-03: §19 records the v5.0.0 release (#29). No
+principle changed. Previous revision: 2026-10-27: the Engineering Task Workflow now requires a
 real-repository trial for feature work (#80). No principle changed.
 Previous revision: 2026-10-19: §1 and §2 now state the approved v5 product
 definition (amendment A1), and §19 the current phase, per V0-1 (#14); the
@@ -984,7 +985,7 @@ backlog (revision-aware service-directory resolution for the explicit
 two-revision form, discovered-file size cap, `DEFAULT_EXCLUDED_DIRS`-style
 pruning) — none are blockers, and none require another Phase 2C milestone.
 
-**Current phase (updated 2026-10-27): v5 CLI consolidation.**
+**Current phase (updated 2026-12-03): v5.0.0 released; the next direction is open.**
 V1-1 ([#15](https://github.com/rabbilyasar/envshield/issues/15)) is merged
 (`b30e793`, PR #65): parsers report typed value states, and every output is
 unchanged except two recorded fixes (`BL-193`, `BL-194`). V0-1
@@ -1084,9 +1085,20 @@ and `BL-232` (#144) (merged `b0a16cc`, PR #145). V7-2
 ([#28](https://github.com/rabbilyasar/envshield/issues/28)): the README
 leads with `init` → `setup` → `check`, and
 [docs/migration-v5.md](docs/migration-v5.md) lists every v4 → v5
-change; the website follows in `envshield_website`. Next: #29.
-The full order is
-ROADMAP.md's "v5 — in progress". Nothing since `v4.9.1` is released.
+change; the website follows in `envshield_website`. V7-3
+([#29](https://github.com/rabbilyasar/envshield/issues/29)) released
+v5.0.0 (below). The full order is ROADMAP.md's "v5 — released".
+
+**Release status (2026-12-03): `v5.0.0` released.** Release commit
+`14fbcad` (`v5.0.0^{commit}`), published by `publish.yml` run
+`47162082826` with every job green (tests on 3.10-3.12, PyPI trusted
+publishing, GitHub Release created). PyPI lists `5.0.0` (wheel and sdist,
+provenance HTTP 200), and a clean-venv `pip install envshield==5.0.0`
+reports `envshield 5.0.0` on Python 3.12 and 3.14: verified, not assumed.
+`main` now requires a pull request (ruleset "Protect main", 2026-10-19), so
+the `bump2version major` commit was merged through PR #148 (squash) and the
+annotated `v5.0.0` tag was placed on the merged commit before it was
+pushed; the release prep (CHANGELOG, canary leak test) was PR #147.
 
 **Previous phase (updated 2026-10-15): `v4.9.1` released; v5 V1 next.**
 `v4.9.1` is the current released version: release commit `da53321`
