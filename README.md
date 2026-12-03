@@ -6,35 +6,54 @@
 
 ## The problem
 
-An application's configuration is described in many places at once: the code that reads each variable, a `.env.example`, each developer's `.env`, a password manager, a Docker Compose file, a Kubernetes manifest, a hosting platform's settings page, and people's memory. Nothing keeps them in step, so they drift apart, and the drift is found only when something breaks:
+An application's configuration is described in many places at once: the code that reads each variable, a `.env.example`, each developer's `.env`, a secret manager, a Docker Compose file, a Kubernetes manifest, a hosting platform's settings page, and people's memory. Nothing keeps them in step, so they drift apart, and the drift is found only when something breaks.
 
-- **A developer adds a variable to the code** and forgets to add it anywhere else. Teammates pull the change, and their app fails with an error that doesn't say what's missing.
+Coding agents have made this worse. Code is now written faster than anyone reads it, and a new `os.environ["X"]` or `process.env.X` is one line in a large diff. What goes wrong today:
+
+- **An agent (or a person) adds a variable to the code** and nothing else. The pull request looks fine. Teammates pull it, and their app fails with an error that doesn't say what's missing.
 - **A deploy goes out without a variable** the new code needs. It fails at startup, or worse, runs with a feature quietly broken until someone notices.
 - **A variable is renamed or removed** in one place and still expected in another.
-- **A new developer spends hours** finding out which variables exist, which ones they need, and where each value comes from.
-- **A coding agent writes code that reads configuration** nobody has declared, and nothing tells it.
+- **A new developer, or a new agent session, has to work out** which variables exist, which ones it needs, and where each value comes from.
+- **Every place that holds configuration is a different file in a different tool,** and no one place says what the right answer is.
 
-The bigger the project (more services, more environments, more people and agents changing code), the more places there are to drift.
+The more services, environments, people and agents a project has, the more places there are to drift.
+
+### Why not just ask an AI to keep the files in sync?
+
+An agent can write a `.env.example` or add a line to a manifest. It can't replace a check, for four reasons:
+
+- **It isn't a gate.** An agent's "looks complete" is a judgment that can miss a read and won't give the same answer twice. A team needs a check that gives the same answer every time and fails a commit, a pull request or a deploy.
+- **It shouldn't see the values.** To check your `.env` or a deploy's environment, an agent would have to read secrets into its context. EnvShield reads them on your machine and reports only names and verdicts.
+- **It isn't there at the moment that matters.** The deploy step right before your application starts, a teammate's laptop after a pull, the CI job on someone else's pull request: an agent session isn't running in any of them. EnvShield runs in all of them.
+- **It needs something to keep in sync with.** Without a written-down contract, "in sync" means whatever the last agent assumed. The contract gives the agent one file to update, and EnvShield tells it, after every edit, whether it did.
+
+So agents and EnvShield work together: the agent changes the code and the contract, and EnvShield is the deterministic check that its change is complete.
 
 ## The solution
 
 Write down, in one committed file, what configuration the project needs, and check every other place against it.
 
-That file is `env.schema.toml`, the configuration **contract**: every variable, its type, whether it's a secret, which services need it, and in which environments it's required. It never holds a secret value. EnvShield checks the contract against:
+That file is `env.schema.toml`, the configuration **contract**: every variable, its type, whether it's a secret, which services need it, and in which environments it's required. It never holds a secret value. EnvShield checks the contract against the code, each developer's `.env`, deployment manifests (Docker Compose, Kubernetes), the environment a deploy is about to start in, and the contract's own history. It never says a value is fine unless it actually read it, and it doesn't replace your `.env` files or your secret manager.
 
-- **the code**: a variable the code reads that the contract doesn't declare;
-- **each developer's `.env`**: a missing, empty or wrong-typed value;
-- **deployment manifests** (Docker Compose, Kubernetes): what a deploy will supply;
-- **the deploy itself**: the environment the application is about to start in;
-- **the contract's own history**: what a pull request changes, and whether that breaks someone.
+### Three stages, one contract
 
-It tells you on your machine, in a Git hook, in CI and in a coding agent's loop, before the change ships. It doesn't replace your `.env` files or your secret manager, and it never says a value is fine unless it actually read it.
+| Stage | The question | What EnvShield does |
+|---|---|---|
+| **Development** | Does my change, and my local setup, match the contract? | `check` names every variable the code reads that the contract doesn't declare, and every value your `.env` is missing or gets wrong. `check --since main` lists only what your change added. A Git hook, a pull-request check and an agent hook run the same check. `schema diff` shows how a pull request changes the contract itself. |
+| **Deployment** | Will this deploy start with everything it needs? | `check --env production` checks what a Compose file or Kubernetes manifest supplies. `check --runtime --env production`, run as the last step before the application starts, checks the environment the application will inherit, and fails the deploy step if a required variable is missing. |
+| **Onboarding** | What does a new developer need, and where does it come from? | `setup` builds their `.env` from the contract and says, variable by variable, what's ready and what they must set themselves. It works with the team's secret manager without copying secrets out of it. |
+
+Each stage can be adopted alone.
+
+### Built for coding agents
+
+`envshield agent install` gives Claude Code and Codex the contract and the check. It adds a short section to `AGENTS.md` and `CLAUDE.md`, and a hook that runs `envshield check --since HEAD --code-only` after every file edit: silent when the change is complete, and when it isn't, the agent is told which variable it read without declaring, at which file and line. `envshield agent guide` tells the agent how to declare a new variable correctly (type, `secret`, where it's required) without ever writing a secret value, and when to stop and ask a person, for example to add a value to the production secret store. Output is value-free, so it's safe to show an agent.
 
 Free, open source (MIT), and fully local. EnvShield never sends your configuration anywhere and never prints a secret value.
 
-![A coding agent adds a read of STRIPE_WEBHOOK_SECRET; envshield undeclared names the file and line; after it is declared, envshield check shows the api service's .env and its Compose container both lack it while the worker service is unaffected](https://raw.githubusercontent.com/rabbilyasar/envshield/main/docs/assets/envshield-demo.gif)
+![One change through the three stages. A coding agent adds a read of STRIPE_WEBHOOK_SECRET to the api service; envshield check --since HEAD --code-only names api/app.py line 7. After it is declared for api only, envshield check shows api's .env and its Compose container both lack it while worker is valid; envshield check --runtime --env production fails the deploy step; envshield setup tells a new developer it is the one value they must set.](https://raw.githubusercontent.com/rabbilyasar/envshield/main/docs/assets/envshield-demo.gif)
 
-*A coding agent adds a webhook that reads `STRIPE_WEBHOOK_SECRET`. `envshield undeclared` names the file and line. Once the variable is declared for the `api` service, `envshield check` shows that `api`'s `.env` and its Compose container both lack it, while `worker` is unaffected.*
+*One change, three stages. A coding agent adds a webhook that reads `STRIPE_WEBHOOK_SECRET`. **Development:** `envshield check --since HEAD --code-only`, the check the agent's hook and CI run, names the file and line. Once the variable is declared for the `api` service, `envshield check` shows that `api`'s `.env` and its Compose container both lack it, while `worker` is unaffected. **Deployment:** `envshield check --runtime --env production` fails the step before the `api` starts. **Onboarding:** `envshield setup` tells a new developer it's the one value they must set.*
 
 ---
 
@@ -86,7 +105,7 @@ Upgrading from v4? Read the [v5 migration notes](docs/migration-v5.md).
 
 ---
 
-## What it checks, stage by stage
+## What it checks, in detail
 
 **While you develop**
 
@@ -109,9 +128,7 @@ Upgrading from v4? Read the [v5 migration notes](docs/migration-v5.md).
 
 ### For AI coding agents
 
-Coding agents write code that reads configuration they don't know exists. EnvShield gives them a deterministic check to run in their loop: `envshield check --since HEAD --json` returns one machine-readable, value-free list of findings for a change (invalid or missing values, new undeclared reads, contract changes), each naming the variable, file and line and saying whether an agent or a person must act, and the Git hooks catch what an agent commits. No secret value appears in EnvShield's output, so it's safe to put in front of an agent.
-
-`envshield agent install` (which `init` offers) sets this up: a short EnvShield section in `AGENTS.md` (and `CLAUDE.md`), and a Claude Code and Codex hook that runs `envshield check --since HEAD --code-only` after each file edit and shows the agent what fails. `envshield agent guide` prints the instructions the agent follows at each stage: how to declare a new variable in `env.schema.toml` without ever writing a secret value, what to tell you when a deployment needs it, and how to help a new developer set up without touching their secrets. Claude Code also gets permission to run the guide, the checks, `setup --non-interactive` and `schema sync` without asking, once you trust the project folder; for an unattended run (`claude -p`, CI), `agent install` prints the `--allowedTools` flag that does the same. Codex asks each user to trust the hook once (`/hooks`).
+See [Built for coding agents](#built-for-coding-agents) for what `envshield agent install` sets up. Details: `envshield check --since HEAD --json` is the same check as one machine-readable, value-free list of findings, each naming the variable, file and line and saying whether an agent or a person must act. Claude Code also gets permission to run the guide, the checks, `setup --non-interactive` and `schema sync` without asking, once you trust the project folder; for an unattended run (`claude -p`, CI), `agent install` prints the `--allowedTools` flag that does the same. Codex asks each user to trust the hook once (`/hooks`).
 
 ---
 

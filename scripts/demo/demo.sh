@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# The README/website demo: a coding agent adds a config read; EnvShield
-# catches it in code, then in the local .env and the Compose container.
+# The README/website demo, one change through the three stages: a coding
+# agent adds a config read; EnvShield catches it in the code (development),
+# in the local .env and the Compose container, in the deploy environment
+# (deployment), and tells a new developer what to set (onboarding).
 #
-# Re-record (needs agg: cargo install --git https://github.com/asciinema/agg):
+# Re-record (needs agg: a release binary from https://github.com/asciinema/agg/releases,
+# or cargo install --git https://github.com/asciinema/agg):
 #   python3 scripts/demo/record.py 100 44 /tmp/demo.cast bash scripts/demo/demo.sh
 #   agg --theme monokai --font-size 14 --idle-time-limit 2.5 /tmp/demo.cast docs/assets/envshield-demo.gif
 set -euo pipefail
@@ -31,15 +34,13 @@ services = ["api"]
 EOF
 cat > envshield.yml <<'EOF'
 project_name: shop
+schema: env.schema.toml
+environments: [production]
 services:
   api:
-    schema: env.schema.toml
     dir: api
-    local_file: api/.env
   worker:
-    schema: env.schema.toml
     dir: worker
-    local_file: worker/.env
 manifests:
   - file: docker-compose.yml
     containers:
@@ -73,13 +74,19 @@ say() { printf '\033[2m# %s\033[0m\n' "$1"; sleep 1.2; }
 say "A coding agent just added a webhook endpoint to the api service."
 printf '\n# webhook endpoint (added by agent)\nSTRIPE_WEBHOOK_SECRET = os.environ["STRIPE_WEBHOOK_SECRET"]\n' >> api/app.py
 type_cmd "git diff --stat"; git --no-pager diff --stat; sleep 1.5
-say "Nobody declared the new variable. EnvShield notices before the commit:"
+say "Development: the check the agent's hook and CI run catches the new read."
 # stdin from /dev/null: run every service, as CI does (no service picker).
-type_cmd "envshield undeclared"; COLUMNS=100 "$ES" undeclared </dev/null || true; sleep 3
-say "Declare it once in the project contract, scoped to the api service only:"
+type_cmd "envshield check --since HEAD --code-only"; COLUMNS=100 "$ES" check --since HEAD --code-only </dev/null || true; sleep 3
+say "Declare it once in the project contract, for the api service only:"
 printf '\n[STRIPE_WEBHOOK_SECRET]\ndescription = "Signs Stripe webhook events"\nsecret = true\nservices = ["api"]\n' >> env.schema.toml
-type_cmd "tail -5 env.schema.toml"; tail -5 env.schema.toml; sleep 2
-say "Now check every service, locally and in the deployment manifest:"
+type_cmd "tail -4 env.schema.toml"; tail -4 env.schema.toml; sleep 2
+say "Now every service, in the local .env and the Compose file:"
 type_cmd "envshield check"; COLUMNS=100 "$ES" check </dev/null || true; sleep 3
-say "api's .env and its compose container both lack it; worker is untouched. Caught before deploy."
+say "Deployment: the last step before the api starts in production."
+export DATABASE_URL=postgres://app@db/shop PORT=8000
+type_cmd "envshield check --runtime --env production --service api"; COLUMNS=100 "$ES" check --runtime --env production --service api </dev/null || true; sleep 3
+unset DATABASE_URL PORT
+say "Onboarding: what a new developer on the api service still needs."
+type_cmd "envshield setup --service api --non-interactive"; COLUMNS=100 "$ES" setup --service api --non-interactive </dev/null 2>&1 | sed -n '/READY\|SET YOURSELF\|NEEDS ACCESS\|OPTIONAL\|required variables/p' || true; sleep 3
+say "One contract, checked in the code, the deploy and the onboarding."
 sleep 2
