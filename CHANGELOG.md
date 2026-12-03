@@ -2,6 +2,54 @@
 
 All notable changes to this project are documented in this file.
 
+## [5.0.0] - 2026-12-03
+
+Every service and every deploy gets the configuration it needs, and you find out before something breaks. `check` never calls a value valid unless it read it, a variable can be required in some environments only, a deploy can check its own environment before the application starts, one contract serves the whole project, `setup` works with your secret manager, and coding agents run the same check after every edit. Upgrading: [docs/migration-v5.md](docs/migration-v5.md).
+
+### Behavior changes
+These can make a `check` that passed on 4.x fail. Exit codes are unchanged (0 pass, 1 fail, 2 usage error).
+- **A value EnvShield can't see fails the check.** A Compose `${VAR}` (with any operator) or bare `KEY` (`host_forward`), a Kubernetes Secret or ConfigMap outside the manifest or a reference or encrypted value in a file such as `op://...`, SOPS `ENC[...]`, dotenvx `encrypted:...` (`external_reference`), and a key in a Kubernetes Secret in the same manifest (`value_not_inspected`) are "could not verify" and exit 1. Accept a specific reason with `--accept-unverified=REASON`; there's no `all`.
+- **A Compose fallback is not the value.** `${VAR:-x}` is `host_forward`; it's invalid (`invalid_fallback`) only when `x` itself breaks the contract.
+- **`requiredIf` with a `defaultValue` is conditional.** A default no longer makes it always required.
+- **A `requiredIf` trigger EnvShield can't read** makes the variable "could not verify" (`ambiguous_requirement`), which can't be accepted.
+- **A schema `defaultValue` holding a credential** (a password in a URL or connection string) fails to load, and the pre-commit scan blocks committing one.
+- **`check --json` is report v2** (`report_version: 2`): a verdict and reason code per variable and source, `summary`, `errors`/`invalid`/`unverified`, `findings` and `gate`. The v1 fields are kept. `success` is `true` only for a valid verdict.
+- **`setup` updates files in place.** No whole-file overwrite prompt; it keeps every existing value including an explicit empty one, never copies a secret from `.env.example`, writes a default only for an absent variable, writes each file once atomically, and exits 1 while a required variable isn't ready.
+- **Commands cover every service unless `--service`.** Running a command inside a service's directory no longer narrows it.
+- **Plain `scan` is secrets-only.** Its exit code no longer reflects undeclared reads or a broken service setup; `scan --staged` (the hook) still blocks a new undeclared read.
+- **`init` writes no framework template** and marks `*_CREDENTIALS`, `*_PASSPHRASE` and a URL with a password as secret.
+
+### Added
+- **Five verdicts:** valid, invalid, could not verify, not required, error, each with a reason code, and the exit code as the gate on them. `--accept-unverified=REASON[,REASON]`, with "PASSED WITH UNVERIFIED VALUES" in the output.
+- **Environments:** `environments:` in `envshield.yml`, `requiredIn = [...]` in the contract, `--env NAME`/`ENVSHIELD_ENV` on `check`, `explain` and `doctor`, and `environment:` on a manifest entry. `schema diff`, `explain` and `generate` say which environment a requirement applies to.
+- **`check --runtime`:** checks the environment it runs in and nothing else, for the last step before an application starts (`--project DIR`, `ENVSHIELD_SERVICE`).
+- **`check --since REV`:** only reads added since `REV` fail, and only the files changed since `REV` are read. `--code-only` needs no `.env`; `--sarif` prints SARIF 2.1.0 for Code Scanning.
+- **One project contract:** a top-level `schema:` in `envshield.yml`. `init` creates one, seeded from your config, the code's reads, the services it finds and their manifests; `service add`, `service discover`, `init --from` and `init --force` only append to it.
+- **`schema merge`:** turns one-schema-per-service into one contract, refusing conflicts and any merge that changes a verdict. `doctor` suggests it.
+- **Secret managers:** `secrets.run` (any tool's run command, with a `{command}` placeholder), `source =` per variable, `check --with-secrets`, `envshield secrets allow/revoke`. EnvShield never fetches, stores or copies a value.
+- **`setup` report:** READY, SET YOURSELF, NEEDS ACCESS, OPTIONAL per variable; `--non-interactive`, implied without a terminal.
+- **Coding agents:** `envshield agent install` (an `AGENTS.md`/`CLAUDE.md` section, a Claude Code and Codex hook that runs `check --since HEAD --code-only` after each edit, and Claude Code allow rules) and `envshield agent guide`.
+- **GitHub Action** (`uses: rabbilyasar/envshield@v5.0.0`) and **pre-commit hooks** (`envshield-check`, `envshield-undeclared`).
+- `scan` lists every file it skipped, with a reason (`skipped`, `symlinks_not_followed`), and a skip makes the result incomplete.
+
+### Deprecated
+- **`envshield undeclared`** (use `check --since REV --code-only`) and **`envshield import`** (use `init --from FILE`). Both still work, are hidden from `--help`, print the new form, and will be removed in v6.
+
+### Fixed
+- `init` and `init --from` never write a credential into the schema as a default (BL-208, P0), and `init --from FILE --interactive` never shows a value it reads (BL-224, P0).
+- A mounted `.env` (a named pipe) that nobody serves no longer hangs `check` or `doctor` (BL-214); as a Compose `env_file` it's "could not verify".
+- `schema diff` never prints a secret's or credential's default (`redacted: true`), reports a changed `source`, names each environment's reason, and reports "Contract introduced" (exit 0) for the pull request that adopts EnvShield.
+- Project text (descriptions, names) is printed as written, never as Rich markup.
+- `init` no longer marks a read inside `try: ... except KeyError` as required.
+- `setup --non-interactive`, `init --yes` and `service discover --yes` never offer the Git hooks.
+- Output tables wrap instead of truncating in CI logs.
+
+### Documentation
+- The README and website open with the problem EnvShield solves, then the solution and its three stages. New: [docs/migration-v5.md](docs/migration-v5.md). The demo is re-recorded.
+
+### Known limitations
+- SARIF locations are relative to the EnvShield project, so Code Scanning places them correctly only when `envshield.yml` is at the repository root (#143).
+
 ## [4.9.1] - 2026-10-15
 
 ### Fixed
